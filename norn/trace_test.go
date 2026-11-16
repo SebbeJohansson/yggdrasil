@@ -153,3 +153,35 @@ func TestPerfGroupsStepsAndModelCalls(t *testing.T) {
 		t.Fatalf("a bad window: %d", status)
 	}
 }
+
+func TestTheDebugViewShowsTheDecisionAndWhatHandledEachMessage(t *testing.T) {
+	n, p := newNorn(t)
+	ctx := trace.With(t.Context(), n.Store.Traces, "s7.1")
+	model := &Decision{Action: "delegate"}
+	id, _ := n.Store.LogDecision(ctx, "s7", "what is in the cycle?", "prompt", "model", model, map[string]any{"action": "answer"}, []string{"no tools needed"}, 412)
+	via := "dispatcher: answer"
+	_, _ = n.Store.AddTurn(ctx, "s7", "user", "what is in the cycle?", nil, &id, &via)
+	_, _ = n.Store.AddTurn(ctx, "s7", "assistant", "Nothing yet.", nil, nil, nil)
+	rule := "rule: overview"
+	_, _ = n.Store.AddTurn(t.Context(), "s7", "user", "which agents are there?", nil, nil, &rule)
+	_, _ = n.Store.AddTurn(t.Context(), "s7", "user", "an old message, before vias", nil, nil, nil)
+
+	status, body := call(t, p, "GET", "/v1/chat/llm-calls?session=s7", nil)
+	if status != 200 {
+		t.Fatalf("got %d %v", status, body)
+	}
+	meetsSpec(t, "GET", "/v1/chat/llm-calls", body)
+	turns := body.(map[string]any)["turns"].([]any)
+	if len(turns) != 2 {
+		t.Fatalf("want the two messages something is known about: %v", turns)
+	}
+	first := turns[0].(map[string]any)
+	decision, _ := first["decision"].(map[string]any)
+	if first["via"] != via || first["trace"] != "s7.1" || decision == nil || decision["source"] != "model" || decision["ms"] != 412.0 ||
+		decision["live"].(map[string]any)["action"] != "answer" || decision["beforeGuards"].(map[string]any)["action"] != "delegate" {
+		t.Fatalf("got %v", first)
+	}
+	if second := turns[1].(map[string]any); second["via"] != rule || second["decision"] != nil || len(second["calls"].([]any)) != 0 {
+		t.Fatalf("got %v", second)
+	}
+}

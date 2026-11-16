@@ -434,7 +434,53 @@ func (n *Norn) llmCalls(w http.ResponseWriter, r *http.Request) {
 		n.fail(w, err)
 		return
 	}
-	part.JSON(w, http.StatusOK, map[string]any{"turns": CallsByTurn(turns, calls)})
+	decisions, err := n.Store.DecisionsIn(r.Context(), session)
+	if err != nil {
+		n.fail(w, err)
+		return
+	}
+	part.JSON(w, http.StatusOK, map[string]any{"turns": DebugTurns(turns, CallsByTurn(turns, calls), decisions)})
+}
+
+// DebugTurn is one of your messages as the debug view shows it: what
+// handled it, the dispatcher's decision, its trace and its model calls.
+type DebugTurn struct {
+	TurnCalls
+	Via      *string       `json:"via"`
+	Decision *DecisionView `json:"decision"`
+	Trace    *string       `json:"trace"`
+}
+
+// DebugTurns is each of your messages that something is known about, in
+// order: the ones with model calls, and the ones a rule or the dispatcher
+// handled without any.
+func DebugTurns(turns []Turn, calls []TurnCalls, decisions map[int64]DecisionRow) []DebugTurn {
+	byTurn := map[int64][]StoredCall{}
+	for _, group := range calls {
+		byTurn[group.Turn] = group.Calls
+	}
+	out := []DebugTurn{}
+	for _, t := range turns {
+		if t.Role != "user" || t.Author != nil {
+			continue
+		}
+		found, hasCalls := byTurn[t.ID]
+		if !hasCalls && t.Via == nil && t.Decision == nil {
+			continue
+		}
+		entry := DebugTurn{TurnCalls: TurnCalls{Turn: t.ID, Calls: found}, Via: t.Via, Trace: t.Trace}
+		if entry.Calls == nil {
+			entry.Calls = []StoredCall{}
+		}
+		if t.Decision != nil {
+			if row, ok := decisions[*t.Decision]; ok {
+				view := ViewDecision(row)
+				entry.Decision = &view
+			}
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // --- Laya ------------------------------------------------------------------------

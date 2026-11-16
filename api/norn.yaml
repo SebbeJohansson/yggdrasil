@@ -365,7 +365,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/chat/llm-calls:
     get:
-      summary: The model calls each of your messages caused, with what was sent, the reply and the thinking. For the chat's debug view.
+      summary: "For the chat's debug view, each of your messages that something is known about: the model calls it caused (with what was sent, the reply and the thinking), what handled it, the dispatcher's decision and its trace."
       parameters:
         - { name: session, in: query, required: true, example: s1, schema: { type: string, pattern: "^[\\w-]{1,64}$" } }
       responses:
@@ -381,10 +381,13 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [turn, calls]
+                      required: [turn, calls, via, decision, trace]
                       properties:
                         turn: { type: integer }
                         calls: { type: array, items: { $ref: "#/components/schemas/LlmCall" } }
+                        via: { type: [string, "null"], description: "What handled it: dispatcher: delegate, rule: approval, local model…" }
+                        decision: { type: [object, "null"], description: "The dispatcher's decision (source, the live pick and the model's own before the guards, the guards, ms, the shadow's pick), as /v1/decisions lists it." }
+                        trace: { type: [string, "null"], description: "Its timeline at /v1/traces/{id}." }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/models/health:
