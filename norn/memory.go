@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"yggdrasil/internal/llm"
+	"yggdrasil/internal/trace"
 )
 
 const (
@@ -182,11 +183,15 @@ func (b *Brain) Reembed(ctx context.Context) error {
 
 // RecallFor is the memories worth putting in front of the model for a question.
 func (b *Brain) RecallFor(ctx context.Context, question string) ([]Memory, error) {
+	timer := trace.Begin(ctx, "memory recall")
 	memories, err := b.Store.Memories(ctx)
 	if err != nil || len(memories) == 0 {
+		timer.End(err, "no memories")
 		return nil, err
 	}
-	return Recall(memories, b.vectorFor(ctx, question), b.EmbedModel), nil
+	recalled := Recall(memories, b.vectorFor(ctx, question), b.EmbedModel)
+	timer.End(nil, fmt.Sprintf("%d of %d memories", len(recalled), len(memories)))
+	return recalled, nil
 }
 
 // Remember stores a fact; nil when it is already known.

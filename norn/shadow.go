@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"yggdrasil/internal/trace"
 )
 
 var shadowStop = map[string]bool{}
@@ -188,12 +190,19 @@ func AskShadow(ctx context.Context, client *http.Client, url, key string, input 
 }
 
 // shadow asks Laya in the background and keeps its answer with the decision.
-func (n *Norn) shadow(decision int64, input ShadowInput) {
+func (n *Norn) shadow(ctx context.Context, decision int64, input ShadowInput) {
 	if n.Config.LayaShadowKey == "" {
 		return
 	}
+	ctx = trace.Detach(ctx)
 	go func() {
-		d, err := AskShadow(context.Background(), n.HTTP, n.Config.LayaShadowURL, n.Config.LayaShadowKey, input, 30*time.Second)
+		timer := trace.Begin(ctx, "shadow laya")
+		d, err := AskShadow(ctx, n.HTTP, n.Config.LayaShadowURL, n.Config.LayaShadowKey, input, 30*time.Second)
+		detail := ""
+		if err == nil {
+			detail = "would " + d.Action
+		}
+		timer.End(err, detail)
 		if err != nil {
 			n.logf("the shadow dispatcher did not answer: %v", err)
 			return

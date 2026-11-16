@@ -44,6 +44,29 @@ never call each other's Go code. They talk over HTTP only:
   and asking Norn (Huginn, Dellingr).
 - `internal/sse`: following another part's event stream, reconnecting with
   `Last-Event-ID` (Huginn).
+- `internal/trace`: follows one message through the parts (see below).
+
+## Following a message
+
+Every message you send gets a trace ID in Norn's `/v1/ask`: the
+conversation and the time it came in (`s1.1763290000000`), which is also
+how its model calls are kept. `/v1/ask` answers with it, and your turn in
+the chat carries it.
+
+Each part times what it does for the message and keeps the steps in a
+`steps` table in its own database: the part, the trace, the step, when it
+started, how long it took, whether it went fine, and a detail. Norn times
+memory recall, the inbox, the calendar, the Linear and MCP lookups, every
+call to Sindri and the shadow Laya call; the model calls are already in
+`llm_calls`. A call to another part carries the ID in the `X-Ygg-Trace`
+header, and `internal/part` puts it on the request's context. Sindri times
+the hand-over, and each agent's turn from the hand-over until it settles,
+with its status and what it cost. What the agent then says goes back to
+Norn with the same header, so its turn in the chat carries the trace too.
+
+`GET /v1/traces/{id}` on Norn is the message's timeline: Norn's steps, its
+model calls, the dispatch decision, and Sindri's steps, which Norn reads
+from Sindri's own `GET /v1/traces/{id}`. Steps are kept for 30 days.
 
 ## Contracts
 

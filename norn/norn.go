@@ -146,6 +146,9 @@ func New(config Config, store *Store, client *llm.Client, logf func(string, ...a
 
 // Mount adds Norn's routes and loops to the part.
 func (n *Norn) Mount(p *part.Part) {
+	// A request that carries a message's trace (Sindri posting an agent's
+	// turn) gets it on its context.
+	p.Traces, n.Store.Traces.Warn = n.Store.Traces, n.logf
 	p.Handle("GET /v1/memory", n.listMemories)
 	p.Handle("POST /v1/memory", n.addMemory)
 	p.Handle("DELETE /v1/memory/{id}", n.deleteMemory)
@@ -183,6 +186,7 @@ func (n *Norn) Mount(p *part.Part) {
 	n.mountRecapNext(p)
 	n.mountRecapSettings(p)
 	n.mountWhy(p)
+	n.mountTraces(p)
 	p.Loop("model-health", healthEvery, n.checkHealth)
 }
 

@@ -21,6 +21,7 @@ import (
 	"yggdrasil/internal/llm"
 	"yggdrasil/internal/part"
 	"yggdrasil/internal/pseudo"
+	"yggdrasil/internal/trace"
 )
 
 // Limits on a message.
@@ -68,6 +69,8 @@ type AskResponse struct {
 	UsedInbox bool       `json:"usedInbox"`
 	Delegated *Delegated `json:"delegated,omitempty"`
 	Via       string     `json:"via"`
+	// Trace is the message's timeline, at GET /v1/traces/{id}.
+	Trace string `json:"trace,omitempty"`
 }
 
 const askSystem = "You are a personal assistant running locally for one person. Answer briefly and plainly. For general knowledge (facts, definitions, how-tos), answer normally from what you know. For questions about the person themselves -- their colleagues, projects, schedule -- use only what is written below; if it is not there, say you do not know. You have no tools and nothing runs after you answer: never say you will check, look, or do something."
@@ -384,6 +387,7 @@ func (n *Norn) Ask(ctx context.Context, request AskRequest) (AskResponse, error)
 		session = newSessionID()
 	}
 	ctx = llm.WithExchange(ctx, session, now)
+	ctx = trace.Name(ctx, n.Store.Traces, trace.NewID(session, now))
 	if request.Communication != "" {
 		_ = n.Store.SetSessionSetting(ctx, "communication", session, request.Communication)
 	}
@@ -566,8 +570,8 @@ func (n *Norn) Ask(ctx context.Context, request AskRequest) (AskResponse, error)
 		return a.answered(`No agent from the last day matches that. Ask "which agents are there?" to see them.`, nil, "reply to"), nil
 	}
 
-	inbox := n.Inbox.InboxForQuestion(question, now)
-	calendar := n.calendarLines(question, now)
+	inbox := n.inboxFor(ctx, question, now)
+	calendar := n.calendarFor(ctx, question, now)
 	// Your Obsidian notes are read for a /local question only: nothing from
 	// the vault is handed to Sindri.
 	var notes []string
@@ -651,7 +655,7 @@ func (n *Norn) Ask(ctx context.Context, request AskRequest) (AskResponse, error)
 			}
 			shadowInput.Last = &[2]string{who, t.Content}
 		}
-		n.shadow(id, shadowInput)
+		n.shadow(ctx, id, shadowInput)
 		// "Is the Linear task marked as done?": read from Linear, not from an
 		// agent's last message. The key is in the message, in the task of the
 		// agent it is about, or earlier in the conversation.
@@ -894,7 +898,11 @@ func (n *Norn) askRoute(w http.ResponseWriter, r *http.Request) {
 	if request.Session != "" {
 		defer n.askLocks.lock(request.Session)()
 	}
-	response, err := n.Ask(r.Context(), request)
+	ctx, traced := trace.Opened(r.Context(), n.Store.Traces)
+	start := time.Now()
+	response, err := n.Ask(ctx, request)
+	response.Trace = traced.ID
+	endMessage(ctx, start, response, err)
 	if err != nil {
 		part.Error(w, http.StatusBadGateway, err.Error())
 		return

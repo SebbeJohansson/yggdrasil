@@ -676,6 +676,9 @@ func newSession() string {
 
 // MountWork adds the routes for work, the ledger, approvals, settings and goals.
 func (w *Work) MountWork(p *part.Part) {
+	// A hand-over from Norn carries the message's trace (internal/trace).
+	p.Traces, w.Store.Traces.Warn = w.Store.Traces, w.logf
+	w.mountTraces(p)
 	p.Handle("POST /v1/work/code", w.codeRoute)
 	p.Handle("POST /v1/work/ask", w.askRoute)
 	p.Handle("POST /v1/work/reply", w.replyRoute)
@@ -880,8 +883,18 @@ func (w *Work) codeRoute(rw http.ResponseWriter, r *http.Request) {
 	if goal == "" {
 		goal = body.Name
 	}
+	start := w.Store.now()
 	handed := w.Code(body, nil)
 	w.record(body.Session, goal, &handed)
+	var ids []string
+	for _, p := range handed.Parts {
+		ids = append(ids, p.AgentID)
+	}
+	var failed error
+	if len(ids) == 0 {
+		failed = errors.New(handed.Answer)
+	}
+	w.follow(r.Context(), "hand-over: code", start, failed, ids...)
 	part.JSON(rw, http.StatusOK, handed)
 }
 
@@ -894,11 +907,14 @@ func (w *Work) askRoute(rw http.ResponseWriter, r *http.Request) {
 	if body.Name == "" {
 		body.Name = ShortTask(strings.SplitN(body.Prompt, "\n", 2)[0], 50)
 	}
+	start := w.Store.now()
 	a, err := w.Ask(body)
 	if err != nil {
+		w.follow(r.Context(), "hand-over: ask", start, err)
 		fail(rw, err)
 		return
 	}
+	w.follow(r.Context(), "hand-over: ask", start, nil, a.ID)
 	w.Agents.mu.Lock()
 	summary := Summarise(a)
 	w.Agents.mu.Unlock()
@@ -918,11 +934,14 @@ func (w *Work) replyRoute(rw http.ResponseWriter, r *http.Request) {
 		part.Error(rw, http.StatusBadRequest, "send `agent` and `text`")
 		return
 	}
+	start := w.Store.now()
 	a, err := w.Reply(body.Session, body.Agent, body.Text, body.Images, body.Communication, body.Mode)
 	if err != nil {
+		w.follow(r.Context(), "hand-over: reply", start, err)
 		fail(rw, err)
 		return
 	}
+	w.follow(r.Context(), "hand-over: reply", start, nil, a.ID)
 	w.Agents.mu.Lock()
 	summary := Summarise(a)
 	w.Agents.mu.Unlock()

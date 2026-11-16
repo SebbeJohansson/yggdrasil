@@ -24,6 +24,7 @@ import (
 	"time"
 	"yggdrasil/internal/linear"
 	"yggdrasil/internal/tell"
+	"yggdrasil/internal/trace"
 )
 
 // MaxParts is the most repositories one task spans.
@@ -64,15 +65,21 @@ func (c *NornClient) Post(ctx context.Context, session, agent, label, content st
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.Token)
+	trace.Pass(ctx, request)
+	timer := trace.Begin(ctx, "post to norn")
 	response, err := c.HTTP.Do(request)
 	if err != nil {
+		timer.End(err, "")
 		return err
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= 300 {
 		text, _ := io.ReadAll(io.LimitReader(response.Body, 300))
-		return fmt.Errorf("norn answered %d: %s", response.StatusCode, strings.TrimSpace(string(text)))
+		err := fmt.Errorf("norn answered %d: %s", response.StatusCode, strings.TrimSpace(string(text)))
+		timer.End(err, "")
+		return err
 	}
+	timer.End(nil, clipped(content, 80))
 	return nil
 }
 
@@ -723,6 +730,8 @@ func (w *Work) Feed(ctx context.Context) error {
 		if err != nil || binding == nil {
 			continue
 		}
+		// What is said for the message the agent works on carries its trace.
+		ctx := w.tracing(ctx, a.ID)
 		var fresh []string
 		lastNote := binding.NotesSeen
 		for _, n := range a.Notes {
@@ -784,6 +793,9 @@ func (w *Work) Feed(ctx context.Context) error {
 				w.logf("could not post an agent's message: %v", err)
 				_ = w.Store.SetSeen(a.ID, binding.Seen)
 			}
+		}
+		if outcome := outcomeOf(a); outcome != "" {
+			w.settled(ctx, a, outcome, snap.lastError)
 		}
 	}
 	w.retryScheduled(ctx)

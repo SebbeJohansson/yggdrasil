@@ -15,6 +15,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"yggdrasil/internal/trace"
 )
 
 const storeSchema = `
@@ -75,6 +77,14 @@ CREATE TABLE IF NOT EXISTS auto_allowed (
 );
 CREATE INDEX IF NOT EXISTS auto_allowed_by_at ON auto_allowed (at);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- The message an agent is working on now (internal/trace), from the
+-- hand-over until its turn settles, and what it had cost before.
+CREATE TABLE IF NOT EXISTS agent_traces (
+	agent TEXT PRIMARY KEY,
+	trace TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	cost REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS feed (
 	agent TEXT PRIMARY KEY,
 	session TEXT NOT NULL,
@@ -90,6 +100,8 @@ type Store struct {
 	db     *sql.DB
 	now    func() time.Time
 	merged mergedLog
+	// Traces is the steps Sindri timed for each message.
+	Traces *trace.Recorder
 }
 
 // OpenStore opens (and creates) the database; ":memory:" for tests.
@@ -141,7 +153,12 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("sindri ship schema: %w", err)
 	}
-	return &Store{db: db, now: time.Now}, nil
+	traces, err := trace.Open(db, Name)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, now: time.Now, Traces: traces}, nil
 }
 
 // Close closes the database.
