@@ -202,6 +202,54 @@ func (n *Norn) traceRoute(w http.ResponseWriter, r *http.Request) {
 	part.JSON(w, http.StatusOK, timeline)
 }
 
+// CallSamples is every model call since a time (epoch ms), by purpose, for trace.Summarize.
+func (s *Store) CallSamples(ctx context.Context, since int64) ([]trace.Sample, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT purpose, backend || ' · ' || model, total_ms, error IS NULL,
+		CASE WHEN prompt_tokens IS NULL AND output_tokens IS NULL THEN NULL ELSE coalesce(prompt_tokens, 0) + coalesce(output_tokens, 0) END
+		FROM llm_calls WHERE at >= ?`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	samples := []trace.Sample{}
+	for rows.Next() {
+		var sample trace.Sample
+		if err := rows.Scan(&sample.Name, &sample.Detail, &sample.MS, &sample.OK, &sample.Tokens); err != nil {
+			return nil, err
+		}
+		samples = append(samples, sample)
+	}
+	return samples, rows.Err()
+}
+
+// Perf is how Norn did since a time: its steps, and its model calls by purpose.
+func (n *Norn) Perf(ctx context.Context, since int64) (trace.Perf, error) {
+	perf := trace.Perf{Part: Name, Since: since}
+	steps, err := n.Store.Traces.Samples(ctx, since)
+	if err != nil {
+		return perf, err
+	}
+	calls, err := n.Store.CallSamples(ctx, since)
+	if err != nil {
+		return perf, err
+	}
+	perf.Stats = append(trace.Summarize("step", steps), trace.Summarize("model", calls)...)
+	return perf, nil
+}
+
 func (n *Norn) mountTraces(p *part.Part) {
 	p.Handle("GET /v1/traces/{id}", n.traceRoute)
+	p.Handle("GET /v1/perf", func(w http.ResponseWriter, r *http.Request) {
+		since, err := trace.Since(r, time.Now())
+		if err != nil {
+			part.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		perf, err := n.Perf(r.Context(), since)
+		if err != nil {
+			n.fail(w, err)
+			return
+		}
+		part.JSON(w, http.StatusOK, perf)
+	})
 }

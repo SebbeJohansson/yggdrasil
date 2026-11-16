@@ -3,7 +3,7 @@
 // parts in the X-Ygg-Trace header. Each part times what it does for the
 // message (a step) and keeps the steps in a small table in its own database.
 // GET /v1/traces/{id} on Norn puts them together into the message's
-// timeline.
+// timeline, and the same records, grouped, are each part's GET /v1/perf.
 //
 // The ID is the conversation and the time the message came in, which is also
 // how the model calls are kept (llm.WithExchange), so Norn finds a message's

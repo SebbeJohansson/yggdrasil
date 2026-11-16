@@ -2046,6 +2046,19 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/perf:
+    get:
+      summary: "How Norn did: for each step it times (internal/trace) and each purpose it calls a model for, the count, errors, p50 and p95 ms and the tokens."
+      parameters:
+        - { name: since, in: query, example: 24h, schema: { type: string, default: 24h, description: "How far back: a number of hours or days up to 30d, e.g. 24h or 7d." } }
+      responses:
+        "200":
+          description: The stats, by kind and name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Perf" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/decisions/{id}/correction:
     post:
       summary: Where a message belonged, kept as the training label. With redo, the message is also sent there now, and the answer comes back as /v1/ask's.
@@ -2716,6 +2729,28 @@ components:
         detail: { type: [string, "null"] }
         costUsd: { type: [number, "null"], description: "What an agent's turn cost (API-equivalent)." }
         tokens: { type: [integer, "null"], description: "A model call's tokens in and out." }
+    Perf:
+      type: object
+      description: "How a part did over a window: each kind of step, and (Norn) each kind of model call."
+      required: [part, since, stats]
+      properties:
+        part: { type: string }
+        since: { type: integer, description: The window's start (epoch ms). }
+        stats:
+          type: array
+          items:
+            type: object
+            required: [kind, name, detail, count, errors, p50Ms, p95Ms, costUsd, tokens]
+            properties:
+              kind: { type: string, enum: [step, model], description: "step: the part's own steps; model: its model calls, by purpose." }
+              name: { type: string }
+              detail: { type: [string, "null"], description: "What they ran on, e.g. a model call's backends and models." }
+              count: { type: integer }
+              errors: { type: integer }
+              p50Ms: { type: integer, description: Of the ones that went fine; of all when none did. }
+              p95Ms: { type: integer }
+              costUsd: { type: [number, "null"] }
+              tokens: { type: [integer, "null"] }
     LlmCall:
       type: object
       required: [at, session, exchange, purpose, backend, model, totalMs]

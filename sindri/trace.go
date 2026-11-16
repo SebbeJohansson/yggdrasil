@@ -148,4 +148,17 @@ func (w *Work) mountTraces(p *part.Part) {
 		}
 		part.JSON(rw, http.StatusOK, map[string]any{"steps": steps})
 	})
+	p.Handle("GET /v1/perf", func(rw http.ResponseWriter, r *http.Request) {
+		since, err := trace.Since(r, w.Store.now())
+		if err != nil {
+			part.Error(rw, http.StatusBadRequest, err.Error())
+			return
+		}
+		samples, err := w.Store.Traces.Samples(r.Context(), since)
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		part.JSON(rw, http.StatusOK, trace.Perf{Part: Name, Since: since, Stats: trace.Summarize("step", samples)})
+	})
 }

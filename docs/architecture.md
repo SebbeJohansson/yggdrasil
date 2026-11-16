@@ -68,6 +68,12 @@ Norn with the same header, so its turn in the chat carries the trace too.
 model calls, the dispatch decision, and Sindri's steps, which Norn reads
 from Sindri's own `GET /v1/traces/{id}`. Steps are kept for 30 days.
 
+The same records, grouped, are each part's performance: `GET
+/v1/perf?since=24h` (or `7d`, up to `30d`) on Norn and on Sindri gives, for
+each kind of step, the count, the errors, p50 and p95 ms and the cost. Norn
+adds its model calls by purpose, with their tokens. The other parts keep no
+steps yet and do not serve it.
+
 ## Contracts
 
 Each part's API is an OpenAPI 3.1 spec in `api/`, embedded in the binary and

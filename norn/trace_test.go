@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"yggdrasil/api"
 	"yggdrasil/internal/contract"
@@ -116,5 +117,39 @@ func TestRouteOf(t *testing.T) {
 		if got := routeOf(path); got != want {
 			t.Errorf("%s: got %s", path, got)
 		}
+	}
+}
+
+func TestPerfGroupsStepsAndModelCalls(t *testing.T) {
+	n, p := newNorn(t)
+	withSindri(t, n)
+	ctx := t.Context()
+	prompt, output := 1200, 30
+	for _, ms := range []int64{100, 300, 200} {
+		_ = n.Store.AddCall(ctx, llm.Call{At: time.Now().UnixMilli(), Purpose: "dispatch", Backend: "xestrata", Model: "qwen", TotalMS: ms, Usage: llm.Usage{PromptTokens: &prompt, OutputTokens: &output}})
+	}
+	_ = n.Store.AddCall(ctx, llm.Call{At: time.Now().UnixMilli(), Purpose: "dispatch", Backend: "ollama", Model: "qwen", TotalMS: 9000, Error: "timeout"})
+	if status, _ := call(t, p, "POST", "/v1/ask", map[string]string{"question": "/agent my-widget fix it", "session": "s5"}); status != 200 {
+		t.Fatalf("ask: %d", status)
+	}
+	status, body := call(t, p, "GET", "/v1/perf?since=7d", nil)
+	if status != 200 {
+		t.Fatalf("perf: %d %v", status, body)
+	}
+	meetsSpec(t, "GET", "/v1/perf", body)
+	stats := map[string]map[string]any{}
+	for _, raw := range body.(map[string]any)["stats"].([]any) {
+		stat := raw.(map[string]any)
+		stats[stat["kind"].(string)+" "+stat["name"].(string)] = stat
+	}
+	dispatch := stats["model dispatch"]
+	if dispatch == nil || dispatch["count"] != 4.0 || dispatch["errors"] != 1.0 || dispatch["p50Ms"] != 200.0 || dispatch["tokens"] != 3690.0 || dispatch["detail"] != "ollama · qwen, xestrata · qwen" {
+		t.Fatalf("got %v", dispatch)
+	}
+	if stats["step message"] == nil || stats["step sindri: POST /v1/work/code"] == nil {
+		t.Fatalf("no steps: %v", stats)
+	}
+	if status, _ := call(t, p, "GET", "/v1/perf?since=1y", nil); status != 400 {
+		t.Fatalf("a bad window: %d", status)
 	}
 }
