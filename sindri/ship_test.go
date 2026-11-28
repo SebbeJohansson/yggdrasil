@@ -329,3 +329,17 @@ func TestVersionAtLeast(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyGitHubActionsRunsHaveTheirLogsRead(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://github.com/o/r/actions/runs/12/job/34":       true,
+		"https://github.com/o/r/actions/runs/12":              true,
+		"https://evil.example/github.com/o/r/actions/runs/12": false,
+		"https://github.com.evil.example/o/r/actions/runs/12": false,
+		"https://github.com/o/r/actions/runs/12x":             false,
+	} {
+		if got := actionsRun.MatchString(url); got != want {
+			t.Errorf("%s: got %v, want %v", url, got, want)
+		}
+	}
+}

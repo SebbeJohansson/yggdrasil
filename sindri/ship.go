@@ -352,7 +352,8 @@ func (ghHub) Merge(url string) error {
 	return err
 }
 
-var actionsRun = regexp.MustCompile(`github\.com/([\w.-]+/[\w.-]+)/actions/runs/(\d+)`)
+// actionsRun is a GitHub Actions run on github.com itself, anchored so no other host passes.
+var actionsRun = regexp.MustCompile(`^https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/(\d+)(?:/|$)`)
 
 // FailedLog is the end of a failed GitHub Actions run's log; "" for anything else.
 func (ghHub) FailedLog(check PRCheck) string {
