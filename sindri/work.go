@@ -105,6 +105,12 @@ type Work struct {
 	// complete is one model answer, for follow-through's goal check; nil is Agents.Complete.
 	complete func(context.Context, CompleteRequest) (CompleteAnswer, error)
 	feeding  sync.Mutex
+	// Hub is GitHub for shipping (ship.go); nil is the GitHub CLI.
+	Hub shipHub
+	// Native runs Claude's own /ship in a herdr pane; nil is herdr.
+	Native     shipNative
+	shipping   sync.Mutex
+	noShipKick bool // tests tick shipping themselves
 }
 
 // CodingAgent is the CLI new agents run on.

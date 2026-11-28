@@ -65,6 +65,8 @@ type GoalView struct {
 	Next   GoalNext    `json:"next"`
 	// Why is what its agents were told about why it exists; absent before it started.
 	Why *GoalWhy `json:"why,omitempty"`
+	// Ship is its pull requests being shipped (ship.go); absent when it never shipped.
+	Ship *Ship `json:"ship,omitempty"`
 	GoalRaceFields
 }
 
@@ -204,6 +206,12 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 		}
 		if goal.Night && view.State == "draft" {
 			view.Next.Text = "Starts tonight"
+		}
+		if ship, _ := w.Store.Ship(goal.ID); ship != nil {
+			view.Ship = ship
+			if next, ok := shipNext(ship); ok && goal.ClosedAt == nil {
+				view.Next = next
+			}
 		}
 		w.raceFields(&view)
 		views = append(views, view)
