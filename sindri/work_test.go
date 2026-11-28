@@ -439,6 +439,7 @@ func TestFollowThroughLeavesAFinishedGoalPartAlone(t *testing.T) {
 		calls <- struct{}{}
 		return CompleteAnswer{Text: "DONE"}, nil
 	}
+	_ = w.Store.SetSetting("verify", VerifySettings{On: false})
 	goal, _ := w.Store.AddGoal("Build the whole thing", []string{"demo"}, "manual", "", "goal-1")
 	started, _, _ := w.StartGoal(goal.ID, nil)
 	waitFor(t, w.Agents, started[0].AgentID, func(a *Agent) bool { return a.Status == Waiting })

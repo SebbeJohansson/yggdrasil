@@ -65,6 +65,8 @@ type GoalView struct {
 	Next   GoalNext    `json:"next"`
 	// Why is what its agents were told about why it exists; absent before it started.
 	Why *GoalWhy `json:"why,omitempty"`
+	// Check is its last fresh check (verify.go); absent before one ran.
+	Check *GoalCheck `json:"check,omitempty"`
 	// Ship is its pull requests being shipped (ship.go); absent when it never shipped.
 	Ship *Ship `json:"ship,omitempty"`
 	GoalRaceFields
@@ -207,6 +209,7 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 		if goal.Night && view.State == "draft" {
 			view.Next.Text = "Starts tonight"
 		}
+		w.gateView(&view)
 		if ship, _ := w.Store.Ship(goal.ID); ship != nil {
 			view.Ship = ship
 			if next, ok := shipNext(ship); ok && goal.ClosedAt == nil {
@@ -334,36 +337,39 @@ func (w *Work) startParts(goal *Goal, repos []string) ([]Started, []string) {
 	return w.startPartsOn(goal, repos, "")
 }
 
+// goalPictureLines saves the goal's pictures where agents may read them, one line each.
+func (w *Work) goalPictureLines(goal *Goal) []string {
+	images, _ := w.Store.GoalImages(goal.ID)
+	var lines []string
+	for _, image := range images {
+		data, _, _ := w.Store.GoalImageData(goal.ID, image.ID)
+		saved, err := SaveUploads(UploadRequest{Cwd: "/yggdrasil/goals", SessionID: goal.Session, Files: []struct {
+			Name string `json:"name"`
+			Data string `json:"data"`
+		}{{Name: image.Name, Data: base64.StdEncoding.EncodeToString(data)}}})
+		if err != nil {
+			continue
+		}
+		line := fmt.Sprintf("- %s (%s)", saved[0].Path, kindText[image.Kind])
+		if image.Note != "" {
+			line += ": " + image.Note
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
 // startPartsOn starts the parts on a race lane's conduit; "" is the goal's own.
 func (w *Work) startPartsOn(goal *Goal, repos []string, lane string) ([]Started, []string) {
-	id := goal.ID
 	parts := []string{goal.Title}
 	if goal.Context != "" {
 		parts = append(parts, "Context (background for the goal, not the goal itself):\n"+goal.Context)
 	}
-	images, _ := w.Store.GoalImages(id)
-	if len(images) > 0 {
-		var lines []string
-		for _, image := range images {
-			data, _, _ := w.Store.GoalImageData(id, image.ID)
-			saved, err := SaveUploads(UploadRequest{Cwd: "/yggdrasil/goals", SessionID: goal.Session, Files: []struct {
-				Name string `json:"name"`
-				Data string `json:"data"`
-			}{{Name: image.Name, Data: base64.StdEncoding.EncodeToString(data)}}})
-			if err != nil {
-				continue
-			}
-			line := fmt.Sprintf("- %s (%s)", saved[0].Path, kindText[image.Kind])
-			if image.Note != "" {
-				line += ": " + image.Note
-			}
-			lines = append(lines, line)
-		}
-		if len(lines) > 0 {
-			parts = append(parts, "Pictures for this goal. Read each one with the Read tool before you start:\n"+strings.Join(lines, "\n"))
-		}
+	if lines := w.goalPictureLines(goal); len(lines) > 0 {
+		parts = append(parts, "Pictures for this goal. Read each one with the Read tool before you start:\n"+strings.Join(lines, "\n"))
 	}
 	if brief := SelfRepairBrief(goal); brief != "" {
+
 		parts = append(parts, brief)
 	} else {
 		// A self-repair goal's why is its alert, above; any other asks Norn.

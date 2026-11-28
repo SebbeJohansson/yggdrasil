@@ -75,6 +75,7 @@ func (n *fakeNative) Screen(string) (string, error)       { return n.screen, nil
 func doneGoal(t *testing.T, w *Work) (*Goal, string) {
 	t.Helper()
 	w.noShipKick = true
+	_ = w.Store.SetSetting("verify", VerifySettings{On: false, MaxRounds: 3})
 	goal, _ := w.Store.AddGoal("Build the whole thing", []string{"demo"}, "manual", "", "goal-1")
 	started, _, err := w.StartGoal(goal.ID, nil)
 	if err != nil {

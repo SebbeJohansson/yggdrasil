@@ -1193,7 +1193,8 @@ func (m *Manager) shotDir(id string) string {
 // changes, once per new commit.
 func (m *Manager) photographLocked(a *Agent) {
 	w := a.Worktree
-	if w == nil || a.ScreenshotFor != "" || a.Engine == "copilot" || !exists(w.Path) {
+	// The photographer is a Claude agent whatever the part ran on, so a Copilot or OpenCode part gets pictures too.
+	if w == nil || a.ScreenshotFor != "" || !m.ClaudeOn() || !exists(w.Path) {
 		return
 	}
 	head := w.Head()
@@ -1225,7 +1226,13 @@ func (m *Manager) insistOnShotsLocked(a *Agent) {
 	if a.ScreenshotFor == "" || a.ShotTries >= maxShotTries || w == nil || !exists(w.Path) {
 		return
 	}
-	for _, shot := range ListScreenshots(m.shotDir(a.ScreenshotFor), a.ScreenshotFor) {
+	shots := ListScreenshots(m.shotDir(a.ScreenshotFor), a.ScreenshotFor)
+	if missing := MissingBefore(shots); len(missing) > 0 {
+		a.ShotTries++
+		m.sendLocked(a, InsistBeforePrompt(m.shotDir(a.ScreenshotFor), missing), nil)
+		return
+	}
+	for _, shot := range shots {
 		if !shot.Before {
 			return
 		}
