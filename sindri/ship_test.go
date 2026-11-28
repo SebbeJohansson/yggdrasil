@@ -128,9 +128,11 @@ func TestAShippedGoalFixesItsFailureWaitsForApprovalAndMerges(t *testing.T) {
 	if s = tick(t, w); s.State != ShipApproval {
 		t.Fatalf("green without approval should wait: %+v", s)
 	}
-	hub.set(url, green("a2", "APPROVED"))
+	if _, err := w.ApproveShip(goal.ID); err != nil {
+		t.Fatal(err)
+	}
 	if s = tick(t, w); s.State != ShipShipped || len(hub.merged) != 1 {
-		t.Fatalf("approved and green should merge: %+v %v", s, hub.merged)
+		t.Fatalf("approved by you and green should merge: %+v %v", s, hub.merged)
 	}
 	view := must2(w.goalView(goal.ID))
 	if view.Ship == nil || view.Ship.State != ShipShipped {
@@ -174,6 +176,40 @@ func TestShippingNeedsYouAfterItsRounds(t *testing.T) {
 	}
 	if must2(w.goalView(goal.ID)).Next.Action != "answer" {
 		t.Fatalf("the goal does not ask for you")
+	}
+}
+
+func TestYourApprovalLastsOnlyForTheHeadYouApproved(t *testing.T) {
+	w, _ := newWork(t)
+	hub := &fakeHub{}
+	w.Hub, w.Native = hub, &fakeNative{}
+	goal, _ := doneGoal(t, w)
+	ship, _ := w.StartShip(context.Background(), goal.ID, "you")
+	url := ship.Parts[0].URL
+	hub.set(url, green("c1", ""))
+	tick(t, w)
+	if _, err := w.ApproveShip(goal.ID); err != nil {
+		t.Fatal(err)
+	}
+	hub.set(url, green("c2", "")) // a push after the approval
+	tick(t, w)
+	if s := tick(t, w); s.State != ShipApproval || len(hub.merged) != 0 {
+		t.Fatalf("a new head merged on an old approval: %+v", s)
+	}
+}
+
+func TestANativeShipThatStallsIsTakenOver(t *testing.T) {
+	w, _ := newWork(t)
+	w.Hub = &fakeHub{}
+	p := &ShipPart{Repo: "a", URL: "u", Mode: "native", NativeState: "watching", HeadSHA: "h", FixedSHA: "h", AskedAt: 1}
+	w.Hub.(*fakeHub).set("u", PRStatus{State: "OPEN", HeadSHA: "h", Mergeable: "MERGEABLE", Checks: []PRCheck{{Name: "t", State: "failing"}}})
+	a := &Agent{ID: "x", Status: Done}
+	w.Agents.mu.Lock()
+	w.Agents.agents["x"] = a
+	w.Agents.mu.Unlock()
+	p.Agent = "x"
+	if why := w.advancePart(&Ship{}, p, ShipSettings{MaxRounds: 3}); why != "" || p.Mode != "sindri" {
+		t.Fatalf("got %q %+v", why, p)
 	}
 }
 

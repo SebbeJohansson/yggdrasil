@@ -1828,6 +1828,20 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/goals/{id}/ship/approve:
+    post:
+      summary: Approve every unmerged pull request of the ship at its current head, for the merge gate. GitHub never lets you approve a pull request opened under your own login, so this is how your approval counts. A push after it needs a new approval. Owner only.
+      parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      responses:
+        "200":
+          description: The ship.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ship" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/settings/ship:
     get:
       summary: How goals ship, and whether Claude's own /ship would be used now.
@@ -2321,7 +2335,8 @@ components:
               askedAt: { type: integer }
               readySha: { type: string }
               nativeVersion: { type: string }
-              nativeState: { type: string, enum: [opened, sent, watching, refused] }
+              nativeState: { type: string, enum: [opened, sent, watching, refused, stalled], description: "stalled: Claude's /ship pushed nothing to a failing pull request for 30 minutes, so Sindri took over." }
+              approvedSha: { type: string, description: The head you approved through Sindri. A later push needs a new approval. }
               nativePane: { type: string }
               nativeAt: { type: integer }
     ShipSettings:

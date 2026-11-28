@@ -25,6 +25,7 @@ package sindri
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -99,6 +100,10 @@ type ShipPart struct {
 	Fixing bool   `json:"fixing,omitempty"`
 	Error  string `json:"error,omitempty"`
 
+	// ApprovedSHA is the head you approved through Sindri: GitHub never lets
+	// you approve a pull request opened under your own login. A new push needs a new approval.
+	ApprovedSHA string `json:"approvedSha,omitempty"`
+
 	HeadSHA  string `json:"headSha,omitempty"`
 	FixedSHA string `json:"fixedSha,omitempty"` // the head the last fix was asked for
 	AskedAt  int64  `json:"askedAt,omitempty"`
@@ -148,7 +153,7 @@ func (w *Work) ShipSettings() ShipSettings {
 func (s *Store) Ship(goal int64) (*Ship, error) {
 	var data string
 	if err := s.db.QueryRow(`SELECT data FROM goal_ships WHERE goal_id = ?`, goal).Scan(&data); err != nil {
-		if strings.Contains(err.Error(), "no rows") {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
@@ -763,6 +768,9 @@ func (w *Work) advancePart(ship *Ship, p *ShipPart, settings ShipSettings) strin
 		return "the pull request was closed"
 	}
 	p.CI, p.Review, p.Conflicts = status.CI(), status.Review(), status.Mergeable == "CONFLICTING"
+	if p.Review == "waiting" && p.ApprovedSHA != "" && p.ApprovedSHA == status.HeadSHA {
+		p.Review = "approved"
+	}
 	moved := status.HeadSHA != p.HeadSHA
 	p.ReadySHA = ""
 	if !moved && p.CI == "passing" && p.Review == "approved" && !p.Conflicts {
@@ -775,12 +783,19 @@ func (w *Work) advancePart(ship *Ship, p *ShipPart, settings ShipSettings) strin
 	}
 	if p.Mode == "native" {
 		// Claude's watch fixes it; Sindri counts each new head that still fails.
-		if moved && p.FixedSHA != "" {
-			p.Rounds++
+		if moved || p.FixedSHA == "" {
+			if p.FixedSHA != "" {
+				p.Rounds++
+			}
+			p.FixedSHA, p.AskedAt = p.HeadSHA, w.Store.ms()
 		}
-		p.FixedSHA = p.HeadSHA
 		if p.Rounds > settings.MaxRounds {
 			return fmt.Sprintf("still failing after %d fixes by Claude's /ship", settings.MaxRounds)
+		}
+		// A watch that pushed nothing for half an hour has stopped: Sindri takes over.
+		if w.Store.ms()-p.AskedAt > nativeStall.Milliseconds() {
+			w.logf("ship: Claude's /ship pushed nothing to %s for %s; Sindri takes over", p.URL, nativeStall)
+			p.Mode, p.NativeState, p.FixedSHA = "sindri", "stalled", ""
 		}
 		return ""
 	}
@@ -877,6 +892,35 @@ func (w *Work) driveNative(p *ShipPart, a *Agent) {
 }
 
 var nothingStarted = regexp.MustCompile(`(?i)nothing started`)
+
+// nativeStall is how long a failing pull request may sit with no push from Claude's /ship.
+const nativeStall = 30 * time.Minute
+
+// ApproveShip approves every unmerged pull request at its current head, for
+// the merge gate: GitHub does not let you approve your own.
+func (w *Work) ApproveShip(id int64) (*Ship, error) {
+	w.shipping.Lock()
+	defer w.shipping.Unlock()
+	ship, err := w.Store.Ship(id)
+	if err != nil || ship == nil {
+		return nil, cmp.Or(err, httpErr(404, "goal %d is not shipping", id))
+	}
+	if !shipActive(ship.State) {
+		return nil, httpErr(409, "goal %d is %s", id, ship.State)
+	}
+	for i := range ship.Parts {
+		p := &ship.Parts[i]
+		if p.Merged {
+			continue
+		}
+		if p.HeadSHA == "" {
+			return nil, httpErr(409, "the pull request for %s has not been read yet; try again in a minute", p.Repo)
+		}
+		p.ApprovedSHA = p.HeadSHA
+	}
+	ship.Note = "approved by you"
+	return ship, w.Store.SaveShip(ship)
+}
 
 // mergeAll merges every ready pull request, once all are ready.
 func (w *Work) mergeAll(ship *Ship) {
@@ -1002,7 +1046,7 @@ func shipNext(ship *Ship) (GoalNext, bool) {
 	case ShipShipping:
 		return GoalNext{Action: "none", Text: "Shipping: " + cmp.Or(ship.Note, "opening pull requests")}, true
 	case ShipApproval:
-		return GoalNext{Action: "approve", Text: "Approve the pull requests to merge them"}, true
+		return GoalNext{Action: "approve", Text: "Approve the pull requests to merge them (on GitHub, or here)"}, true
 	case ShipNeedsYou:
 		return GoalNext{Action: "answer", Text: "Shipping needs you: " + ship.Note}, true
 	}
@@ -1042,6 +1086,13 @@ func (w *Work) mountShip(p *part.Part) {
 			return
 		}
 		part.JSON(rw, http.StatusAccepted, ship)
+	})
+	p.Handle("POST /v1/goals/{id}/ship/approve", func(rw http.ResponseWriter, r *http.Request) {
+		id, ok := goalID(rw, r)
+		if !ok || !ownerOnly(rw, r, "approve a goal's pull requests") {
+			return
+		}
+		answer(rw)(w.ApproveShip(id))
 	})
 	p.Handle("DELETE /v1/goals/{id}/ship", func(rw http.ResponseWriter, r *http.Request) {
 		id, ok := goalID(rw, r)

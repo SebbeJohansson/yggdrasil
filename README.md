@@ -404,6 +404,7 @@ Shipping a goal, once every part is done:
 | Route | Who | What it does |
 | --- | --- | --- |
 | `POST /v1/goals/{id}/ship` | owner | every unmerged branch is pushed and gets a pull request (with `gh`). Sindri watches CI and reviews: a failing check (with the end of its log), a conflict or requested changes go back to the part's agent, at most `maxRounds` (3) times, then the goal needs you. Once every pull request is green and approved, all of them merge with a merge commit; none merges before |
+| `POST /v1/goals/{id}/ship/approve` | owner | approves every pull request at its current head. GitHub never lets you approve a pull request opened under your own login, so this is how yours counts; a push after it needs a new approval |
 | `GET /v1/goals/{id}/ship`, `DELETE` | owner to stop | the ship (also on the goal as `ship`); `DELETE` stops watching and leaves the pull requests open |
 | `GET /v1/settings/ship`, `PATCH` | owner to change | `{ maxRounds, night, native, nativeVersions, nativeBroken, nativePermissionMode }`, and whether Claude's own /ship would be used now |
 
@@ -415,7 +416,8 @@ needs you or has merged.
 A part whose agent runs on Claude Code ships with Claude Code's own `/ship`
 when it is known to work here: Claude's watch then fixes CI and reviews, and
 Sindri still does the merge through the same gate (Claude's `/ship` never
-merges). `/ship` only starts from a line typed into an interactive session,
+merges). If Claude's watch pushes nothing to a failing pull request for 30
+minutes, Sindri takes that part over. `/ship` only starts from a line typed into an interactive session,
 so Sindri opens Claude in a herdr pane in the part's worktree and types
 `/ship <pull request>`. Needed: herdr running, Claude Code 2.1.331 or later,
 `CLAUDE_CODE_DISABLE_SHIP` unset, and a permission mode other than
