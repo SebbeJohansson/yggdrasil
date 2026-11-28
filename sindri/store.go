@@ -123,6 +123,10 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("sindri merged schema: %w", err)
 	}
+	if _, err := db.Exec(shipSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("sindri ship schema: %w", err)
+	}
 	return &Store{db: db, now: time.Now}, nil
 }
 

@@ -1790,6 +1790,91 @@ paths:
                         why: { type: string, description: Why the branch stayed. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/goals/{id}/ship:
+    get:
+      summary: The goal's ship.
+      parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      responses:
+        "200":
+          description: The ship.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ship" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Ship a finished goal. Every unmerged branch is pushed and gets a pull request; Sindri then watches CI and reviews, sends failures back to the part's agent (at most maxRounds times), and merges every pull request with a merge commit once all are green and approved. A part on Claude Code uses Claude's own /ship when it is known to work here (GET /v1/settings/ship). Owner only.
+      parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      responses:
+        "202":
+          description: Shipping.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ship" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Stop shipping. The pull requests stay open. Owner only.
+      parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      responses:
+        "200":
+          description: The stopped ship.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ship" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/goals/{id}/ship/approve:
+    post:
+      summary: Approve every unmerged pull request of the ship at its current head, for the merge gate. GitHub never lets you approve a pull request opened under your own login, so this is how your approval counts. A push after it needs a new approval. Owner only.
+      parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      responses:
+        "200":
+          description: The ship.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ship" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/settings/ship:
+    get:
+      summary: How goals ship, and whether Claude's own /ship would be used now.
+      responses:
+        "200":
+          description: The settings and the probe.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShipSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      summary: Change how goals ship. Owner only.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                maxRounds: { type: integer, minimum: 0, maximum: 10 }
+                night: { type: boolean }
+                native: { type: string, enum: [auto, allowlist, off] }
+                nativeVersions: { type: array, items: { type: string } }
+                nativeBroken: { type: array, items: { type: string } }
+                nativePermissionMode: { type: string, enum: [default, acceptEdits, plan, auto] }
+      responses:
+        "200":
+          description: The settings and the probe.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShipSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/goals/{id}/reopen:
     post:
       summary: Open a closed goal again. Removed branches stay removed.
@@ -2148,6 +2233,7 @@ components:
         race: { type: boolean, description: Whether the goal races at the night shift. }
         kind: { type: string, enum: [ui, bugfix, refactor, tests, docs, backend, other], description: "What kind of work it is, judged from its text: by Norn's local model, or a keyword guess until it has answered." }
         conduit: { type: string, description: "The conduit you chose for a normal run; empty is Sindri's default." }
+        ship: { $ref: "#/components/schemas/Ship" }
         suggestion:
           type: object
           description: For a draft that does not race, the conduit that wins its kind most, once the kind has enough picks. A suggestion only.
@@ -2212,10 +2298,70 @@ components:
           type: object
           required: [action, text]
           properties:
-            action: { type: string, enum: [start, resume, answer, review, pick, none] }
+            action: { type: string, enum: [start, resume, answer, review, pick, approve, none] }
             text: { type: string }
             repo: { type: string }
             agent: { type: string }
+    Ship:
+      type: object
+      description: A goal being shipped, or shipped. Every branch becomes a pull request; CI failures, conflicts and requested changes go back to the part's agent (or Claude's own /ship watches them); once every pull request is green and approved, all merge with a merge commit.
+      required: [goalId, state, by, startedAt, updatedAt, parts]
+      properties:
+        goalId: { type: integer }
+        state: { type: string, enum: [shipping, awaiting-approval, shipped, needs-you, stopped] }
+        by: { type: string, enum: [you, night] }
+        startedAt: { type: integer }
+        updatedAt: { type: integer }
+        note: { type: string, description: Why it needs you, or what happened last. }
+        parts:
+          type: array
+          items:
+            type: object
+            required: [repo, agent, mode, rounds]
+            properties:
+              repo: { type: string }
+              agent: { type: string }
+              url: { type: string, description: The pull request. }
+              mode: { type: string, enum: [sindri, native], description: "native: Claude Code's own /ship watches and fixes it, in a herdr pane. The merge is always Sindri's." }
+              ci: { type: string, enum: [pending, failing, passing] }
+              review: { type: string, enum: [approved, changes-requested, waiting] }
+              conflicts: { type: boolean }
+              merged: { type: boolean }
+              rounds: { type: integer, description: How many times its failures went back for a fix. }
+              fixing: { type: boolean }
+              error: { type: string }
+              headSha: { type: string }
+              fixedSha: { type: string }
+              askedAt: { type: integer }
+              readySha: { type: string }
+              nativeVersion: { type: string }
+              nativeState: { type: string, enum: [opened, sent, watching, refused, stalled], description: "stalled: Claude's /ship pushed nothing to a failing pull request for 30 minutes, so Sindri took over." }
+              approvedSha: { type: string, description: The head you approved through Sindri. A later push needs a new approval. }
+              nativePane: { type: string }
+              nativeAt: { type: integer }
+    ShipSettings:
+      type: object
+      required: [settings, native]
+      properties:
+        settings:
+          type: object
+          required: [maxRounds, night, native, nativeVersions, nativeBroken, nativePermissionMode]
+          properties:
+            maxRounds: { type: integer, description: Fixes a pull request gets before it needs you. Default 3. }
+            night: { type: boolean, description: Ship the night shift's goals once their parts are done. }
+            native: { type: string, enum: [auto, allowlist, off], description: "auto tries Claude's /ship once on a new Claude Code version and remembers whether it started; allowlist uses it only on nativeVersions; off never." }
+            nativeVersions: { type: array, items: { type: string }, description: Claude Code versions whose /ship is known to work here. }
+            nativeBroken: { type: array, items: { type: string }, description: Versions whose /ship refused to start here. }
+            nativePermissionMode: { type: string, enum: [default, acceptEdits, plan, auto] }
+        native:
+          type: object
+          description: Whether a Claude part would ship with Claude's /ship now, and why not.
+          required: [use]
+          properties:
+            use: { type: boolean }
+            trial: { type: boolean }
+            version: { type: string }
+            why: { type: string }
     GoalTask:
       type: object
       required: [id, repo, agent, status, label, branch, merged, lastActivity, result]

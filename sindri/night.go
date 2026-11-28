@@ -152,6 +152,9 @@ func NightReport(goals []GoalView) tell.Message {
 				if goal.State == "needs-you" && goal.Next.Text != "" {
 					line += ": " + goal.Next.Text
 				}
+				if goal.Ship != nil {
+					line += " [" + shipLabel[goal.Ship.State] + "]"
+				}
 				in = append(in, line)
 			}
 		}

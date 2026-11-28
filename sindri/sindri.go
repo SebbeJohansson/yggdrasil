@@ -144,6 +144,8 @@ func (s *Sindri) Mount(p *part.Part) {
 		s.Work.mountSelfRepair(p)
 		s.Work.mountRaces(p)
 		s.Work.mountWhy(p)
+		s.Work.mountShip(p)
+		p.Loop("ship", time.Minute, s.Work.ShipTick)
 		p.Loop("night", time.Minute, s.Work.RunNight)
 		if s.Work.Linear.On() {
 			s.Work.linearFailed = map[int64]time.Time{}

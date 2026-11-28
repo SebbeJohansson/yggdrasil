@@ -399,6 +399,33 @@ of the pair is up, the goal runs once on it, and the goal (`raceNote`) and
 the morning report say so. The morning report lists the races ready to pick,
 and picks nothing itself.
 
+Shipping a goal, once every part is done:
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `POST /v1/goals/{id}/ship` | owner | every unmerged branch is pushed and gets a pull request (with `gh`). Sindri watches CI and reviews: a failing check (with the end of its log), a conflict or requested changes go back to the part's agent, at most `maxRounds` (3) times, then the goal needs you. Once every pull request is green and approved, all of them merge with a merge commit; none merges before |
+| `POST /v1/goals/{id}/ship/approve` | owner | approves every pull request at its current head. GitHub never lets you approve a pull request opened under your own login, so this is how yours counts; a push after it needs a new approval |
+| `GET /v1/goals/{id}/ship`, `DELETE` | owner to stop | the ship (also on the goal as `ship`); `DELETE` stops watching and leaves the pull requests open |
+| `GET /v1/settings/ship`, `PATCH` | owner to change | `{ maxRounds, night, native, nativeVersions, nativeBroken, nativePermissionMode }`, and whether Claude's own /ship would be used now |
+
+The night shift's goals ship by themselves once done (`night: false` turns it
+off). With an approval needed, they get to green overnight and wait for you;
+the morning report says so. Hermóðr tells you when a ship waits for approval,
+needs you or has merged.
+
+A part whose agent runs on Claude Code ships with Claude Code's own `/ship`
+when it is known to work here: Claude's watch then fixes CI and reviews, and
+Sindri still does the merge through the same gate (Claude's `/ship` never
+merges). If Claude's watch pushes nothing to a failing pull request for 30
+minutes, Sindri takes that part over. `/ship` only starts from a line typed into an interactive session,
+so Sindri opens Claude in a herdr pane in the part's worktree and types
+`/ship <pull request>`. Needed: herdr running, Claude Code 2.1.331 or later,
+`CLAUDE_CODE_DISABLE_SHIP` unset, and a permission mode other than
+`bypassPermissions`. A version on `nativeVersions` goes native at once; with
+`native: auto` a new version is tried once, goes on `nativeBroken` if Claude
+answers "Nothing started" (that part falls back to Sindri's own flow), and
+on `nativeVersions` otherwise. `allowlist` never tries; `off` never goes native.
+
 Each pick is kept with the goal's kind (ui, bugfix, refactor, tests, docs,
 backend, other), judged from the goal's text by Norn's local model (asked
 with `/local`, so it stays on this machine), and by keywords until it
