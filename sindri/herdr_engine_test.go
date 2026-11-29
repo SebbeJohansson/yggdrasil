@@ -114,7 +114,11 @@ func TestQuestionAgentInHerdr(t *testing.T) {
 	if !strings.Contains(keys, "agent.send_keys") {
 		t.Errorf("no key pressed: %s", keys)
 	}
-	if _, err := m.Abort(a.ID); err == nil {
-		t.Error("stopped a herdr agent from here")
+	before := len(f.called())
+	if _, err := m.Abort(a.ID); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if after := f.called()[before:]; !slices.Contains(after, "agent.send_keys") {
+		t.Errorf("stop pressed no key: %v", after)
 	}
 }

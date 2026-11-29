@@ -1048,13 +1048,17 @@ func (m *Manager) AnswerQuestion(id, requestID string, answers map[string]string
 // Abort stops an agent's process.
 func (m *Manager) Abort(id string) (*Agent, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	a, err := m.getLocked(id)
+	if err == nil && a.Herdr != nil {
+		m.mu.Unlock()
+		if m.herdr == nil {
+			return nil, httpErr(503, "this agent runs in herdr, and herdr is off here")
+		}
+		return m.abortHerdr(id)
+	}
+	defer m.mu.Unlock()
 	if err != nil {
 		return nil, err
-	}
-	if a.Herdr != nil {
-		return nil, httpErr(409, "this agent runs in a herdr pane: stop it there")
 	}
 	if a.Opencode != nil {
 		if busy(a.Status) {

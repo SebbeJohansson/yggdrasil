@@ -227,6 +227,30 @@ func (m *Manager) answerHerdr(id, requestID string, allow bool, message string) 
 	return a, nil
 }
 
+// abortHerdr interrupts the agent's turn by pressing Esc in its herdr pane,
+// as you would there; the session stays, and a follow-up resumes it.
+func (m *Manager) abortHerdr(id string) (*Agent, error) {
+	panes, err := m.herdr.List(context.Background())
+	if err != nil {
+		return nil, httpErr(503, "herdr is not answering: %s", err)
+	}
+	m.mu.Lock()
+	a := m.agents[id]
+	pane := paneOf(a, panes)
+	m.mu.Unlock()
+	if pane == nil {
+		return nil, httpErr(404, "its herdr pane is gone")
+	}
+	if err := m.herdr.Keys(context.Background(), pane.PaneID, []string{"esc"}); err != nil {
+		return nil, herdrHTTPError(err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a.addLog(LogEntry{At: m.ms(), Kind: "prompt", Text: "stopped: pressed Esc in its herdr pane"})
+	m.touchLocked(a)
+	return a, nil
+}
+
 // herdrHTTPError is a herdr failure as an answer: not running is 503, its own codes keep their meaning.
 func herdrHTTPError(err error) error {
 	var down *HerdrDown
