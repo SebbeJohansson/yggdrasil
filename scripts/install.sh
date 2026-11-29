@@ -360,6 +360,10 @@ fi
 # The parts Ratatoskr watches: the ones this profile runs.
 if full; then
 	watch=norn,sindri,vedrfolnir,gjallar,munin,huginn,dellingr,hermodr,loki,heimdall
+	# Without Loki (YGG_LOKI=off in .env, below), nothing to watch there.
+	if grep -q '^YGG_LOKI=off$' .env 2>/dev/null; then
+		watch=norn,sindri,vedrfolnir,gjallar,munin,huginn,dellingr,hermodr,heimdall
+	fi
 else
 	watch=sindri,gjallar,dellingr,heimdall
 fi
@@ -399,7 +403,7 @@ EOF
 if full && ! grep -q '^RATATOSKR_WATCH=.*hermodr' "$config/parts.env"; then
 	echo "  Note: add huginn,dellingr,hermodr to RATATOSKR_WATCH in $config/parts.env if this machine runs them"
 fi
-if full && ! grep -q '^RATATOSKR_WATCH=.*loki' "$config/parts.env"; then
+if full && ! grep -q '^YGG_LOKI=off$' .env 2>/dev/null && ! grep -q '^RATATOSKR_WATCH=.*loki' "$config/parts.env"; then
 	echo "  Note: add loki to RATATOSKR_WATCH in $config/parts.env if this machine runs it"
 fi
 if full && ! grep -q '^RATATOSKR_WATCH=.*heimdall' "$config/parts.env"; then
@@ -459,6 +463,27 @@ set_env() {
 	mv .env.tmp .env
 }
 
+# Loki runs on the full profile, also on an install whose .env lists the
+# container parts from before it: it is added to COMPOSE_PROFILES on every
+# install and upgrade. YGG_LOKI=off in .env keeps it out (and takes it out).
+loki_off() {
+	grep -q '^YGG_LOKI=off$' .env 2>/dev/null
+}
+if full && loki_off; then
+	containers=$(echo "$containers" | tr , '\n' | grep -vx loki | paste -sd , -)
+fi
+if full && grep -q '^COMPOSE_PROFILES=' .env 2>/dev/null; then
+	current=$(sed -n 's/^COMPOSE_PROFILES=//p' .env | tail -n 1)
+	has_loki=$(echo "$current" | tr , '\n' | grep -cx loki || true)
+	if loki_off && [ "$has_loki" -gt 0 ]; then
+		set_env COMPOSE_PROFILES "$(echo "$current" | tr , '\n' | grep -vx loki | paste -sd , -)"
+		echo "  took loki out of COMPOSE_PROFILES in .env (YGG_LOKI=off)"
+	elif ! loki_off && [ "$has_loki" -eq 0 ]; then
+		set_env COMPOSE_PROFILES "${current:+$current,}loki"
+		echo "  added loki to COMPOSE_PROFILES in .env (YGG_LOKI=off in .env to leave it out)"
+	fi
+fi
+
 echo
 if [ -n "$release" ]; then
 	# The release's own image for every container part; the profiles once.
@@ -474,6 +499,10 @@ if [ -n "$release" ]; then
 			docker compose pull --quiet --ignore-pull-failures
 		fi
 		docker compose up -d --remove-orphans
+		# Out of the profiles, a Loki that ran before is still up: stop it too.
+		if full && loki_off; then
+			docker compose rm --stop --force loki >/dev/null 2>&1 || true
+		fi
 	else
 		echo "  No docker here: start the container parts with docker compose up -d once it is."
 	fi

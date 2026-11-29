@@ -71,7 +71,9 @@ release touches. `install.sh` sees the bundle (a `VERSION` and a built
 into `.env`, and pulls and starts the container parts. LanguageTool is built
 from a sibling checkout, so a release starts it only when its image
 (`pennvass-languagetool`) was built on that machine already, and never tries
-to download it.
+to download it. Loki runs on the full profile: an install or upgrade adds it
+to `COMPOSE_PROFILES` when it is missing, unless `.env` says `YGG_LOKI=off`,
+which takes it out and stops it.
 
 By hand, the same steps:
 
