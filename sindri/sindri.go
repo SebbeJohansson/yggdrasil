@@ -145,6 +145,8 @@ func (s *Sindri) Mount(p *part.Part) {
 		s.Work.mountRaces(p)
 		s.Work.mountWhy(p)
 		s.Work.mountShip(p)
+		s.Work.mountVerify(p)
+		p.Loop("verify", 10*time.Second, s.Work.VerifyTick)
 		p.Loop("ship", time.Minute, s.Work.ShipTick)
 		p.Loop("night", time.Minute, s.Work.RunNight)
 		if s.Work.Linear.On() {

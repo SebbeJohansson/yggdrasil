@@ -399,6 +399,30 @@ of the pair is up, the goal runs once on it, and the goal (`raceNote`) and
 the morning report say so. The morning report lists the races ready to pick,
 and picks nothing itself.
 
+Checking a goal, once every part is done: the goal is `verifying` until a
+fresh Claude agent, with no memory of the work, has checked it in clean
+detached worktrees of its branches. It breaks the goal into requirements,
+checks the code (not the commit messages), runs the tests, and compares the
+before and after pictures with the goal and its design pictures. It commits
+small, clear fixes itself, and they are fast-forwarded onto the part's
+branch. Bigger gaps go back to the part's own agent, and a new fresh check
+runs once the parts are done again. After `maxRounds` (3) failed checks the
+goal needs you. A goal is `done`, and ships, only once a check passed on its
+branches as they are now; `POST /v1/goals/{id}/ship` with `{ force: true }`
+ships past a check that failed.
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `POST /v1/goals/{id}/check` | owner | check again now, whatever the last check said |
+| `GET /v1/settings/verify`, `PATCH` | owner to change | `{ on, maxRounds }` |
+
+Every visual change gets before and after pictures: the photographer saves
+`<view>.before.png` from the base branch beside each after picture (for a new
+view, the place it is added to), and is sent back when one is missing. Parts
+on Copilot CLI or OpenCode get pictures too. When a goal ships, each part's
+pictures are pushed to the repo's `sindri-shots` branch, which holds only
+pictures and never merges, and the pull request gets a before/after table.
+
 Shipping a goal, once every part is done:
 
 | Route | Who | What it does |

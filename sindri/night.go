@@ -140,7 +140,7 @@ func NightReport(goals []GoalView) tell.Message {
 	}{
 		{"Ready to review", []string{"done"}},
 		{"Needs you", []string{"needs-you"}},
-		{"Still running", []string{"running", "draft"}},
+		{"Still running", []string{"running", "verifying", "draft"}},
 		{"Merged or closed", []string{"merged", "closed"}},
 	}
 	var lines []string

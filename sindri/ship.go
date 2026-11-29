@@ -538,14 +538,30 @@ func (w *Work) rememberNative(version string, works bool) {
 
 // --- shipping --------------------------------------------------------------------------
 
-// shipCloses is what a goal's pull request in path says about its GitHub issue.
-func (w *Work) shipCloses(goal *Goal) func(path string) string {
-	return func(path string) string { return closesLine(path, goal.Source) }
+// prBody is a part's pull request description: the line closing the goal's
+// GitHub issue, and its before and after pictures.
+func (w *Work) prBody(goal *Goal, repo, agent string) string {
+	a, err := w.Agents.Get(agent)
+	if err != nil || a.Worktree == nil {
+		return ""
+	}
+	var sections []string
+	if closes := closesLine(a.Worktree.Repo, goal.Source); closes != "" {
+		sections = append(sections, closes)
+	}
+	dir := w.Agents.shotDir(agent)
+	table, err := PublishShots(a.Worktree, gitHubRepo(a.Worktree.Repo), goal.ID, repo, dir, ListScreenshots(dir, agent))
+	if err != nil {
+		w.logf("ship: no pictures in the pull request for %s: %v", repo, err)
+	} else if table != "" {
+		sections = append(sections, table)
+	}
+	return strings.Join(sections, "\n\n")
 }
 
 // StartShip opens a pull request for every unmerged branch of a finished goal
 // and starts watching them.
-func (w *Work) StartShip(ctx context.Context, id int64, by string) (*Ship, error) {
+func (w *Work) StartShip(ctx context.Context, id int64, by string, force ...bool) (*Ship, error) {
 	w.shipping.Lock()
 	defer w.shipping.Unlock()
 	goal, err := w.Store.Goal(id)
@@ -559,8 +575,19 @@ func (w *Work) StartShip(ctx context.Context, id int64, by string) (*Ship, error
 	if err != nil {
 		return nil, err
 	}
+	overridden := len(force) > 0 && force[0] && view.Check != nil && (view.State == "verifying" || view.State == "needs-you") && view.Check.State != CheckRunning
+	switch {
+	case overridden:
+	case view.State == "done":
+	case view.State == "verifying":
+		return nil, httpErr(409, "goal %d is being checked in a fresh agent; it ships once the check passes (force ships past a check that failed)", id)
+	}
 	switch view.State {
-	case "done":
+	case "done", "verifying":
+	case "needs-you":
+		if !overridden {
+			return nil, httpErr(409, "goal %d needs you; it ships once every part is done and checked", id)
+		}
 	case "merged":
 		return nil, httpErr(409, "goal %d is merged already", id)
 	case "closed":
@@ -582,7 +609,8 @@ func (w *Work) StartShip(ctx context.Context, id int64, by string) (*Ship, error
 			continue
 		}
 		p := ShipPart{Repo: repo, Agent: task.Agent, Mode: "sindri"}
-		if url, err := w.hub().Open(w.Agents, task.Agent, w.shipCloses(goal)); err != nil {
+		body := w.prBody(goal, repo, task.Agent)
+		if url, err := w.hub().Open(w.Agents, task.Agent, func(string) string { return body }); err != nil {
 			p.Error = err.Error()
 		} else {
 			p.URL = url
@@ -1081,7 +1109,11 @@ func (w *Work) mountShip(p *part.Part) {
 		if !ok || !ownerOnly(rw, r, "ship a goal") {
 			return
 		}
-		ship, err := w.StartShip(r.Context(), id, "you")
+		var body struct {
+			Force bool `json:"force"`
+		}
+		_ = part.Decode(r, &body) // an empty body is no force
+		ship, err := w.StartShip(r.Context(), id, "you", body.Force)
 		if err != nil {
 			fail(rw, err)
 			return

@@ -111,6 +111,9 @@ type Work struct {
 	Native     shipNative
 	shipping   sync.Mutex
 	noShipKick bool // tests tick shipping themselves
+	verifying  sync.Mutex
+	// startChecker starts a goal's checking agent (verify.go); nil is Agents.Start.
+	startChecker func(StartRequest) (*Agent, error)
 }
 
 // CodingAgent is the CLI new agents run on.

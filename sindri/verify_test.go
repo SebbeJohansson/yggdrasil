@@ -1,0 +1,143 @@
+package sindri
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// checkedGoal is a finished goal waiting for its fresh check, with a fake
+// checker that answers verdict and, with fix, commits a fix first.
+func checkedGoal(t *testing.T, verdict string, fix bool) (*Work, *Goal, string, *[]StartRequest) {
+	t.Helper()
+	w, _ := newWork(t)
+	w.noShipKick = true
+	goal, _ := w.Store.AddGoal("Build the whole thing", []string{"demo"}, "manual", "", "goal-1")
+	started, _, err := w.StartGoal(goal.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, w.Agents, started[0].AgentID, func(a *Agent) bool { return a.Status == Waiting })
+	feedUntil(t, w, func() bool { return must2(w.goalView(goal.ID)).State == "verifying" })
+	var calls []StartRequest
+	w.startChecker = func(r StartRequest) (*Agent, error) {
+		calls = append(calls, r)
+		if fix {
+			dir := filepath.Join(r.Cwd, "demo")
+			if err := os.WriteFile(filepath.Join(dir, "fix.txt"), []byte("fix\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"add", "fix.txt"}, {"commit", "-qm", "Fix a missed string"}} {
+				if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+			}
+		}
+		a := &Agent{ID: newID(), Status: Done, Result: verdict, Cwd: r.Cwd}
+		w.Agents.mu.Lock()
+		w.Agents.agents[a.ID] = a
+		w.Agents.mu.Unlock()
+		return a, nil
+	}
+	return w, &goal, started[0].AgentID, &calls
+}
+
+func verifyTick(t *testing.T, w *Work) {
+	t.Helper()
+	if err := w.VerifyTick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const passing = "All checked.\nVERDICT\n" + `{"pass": true, "requirements": [{"text": "a work file", "met": true, "repo": "demo"}], "fixed": ["a missed string"]}`
+
+func TestAFinishedGoalIsDoneOnlyOnceAFreshCheckPasses(t *testing.T) {
+	w, goal, agent, calls := checkedGoal(t, passing, true)
+	if _, err := w.StartShip(context.Background(), goal.ID, "you"); err == nil || !strings.Contains(err.Error(), "fresh agent") {
+		t.Fatalf("shipped before the check: %v", err)
+	}
+	verifyTick(t, w)
+	if len(*calls) != 1 || !strings.Contains((*calls)[0].Prompt, "VERDICT") || (*calls)[0].Engine != "claude" {
+		t.Fatalf("no checking agent: %+v", *calls)
+	}
+	check := must2(w.Store.GoalCheck(goal.ID))
+	if check.State != CheckRunning || !exists(filepath.Join(check.Dir, "demo")) {
+		t.Fatalf("got %+v", check)
+	}
+	verifyTick(t, w)
+	view := must2(w.goalView(goal.ID))
+	if view.State != "done" || view.Check == nil || view.Check.State != CheckPassed {
+		t.Fatalf("a passed check did not make it done: %s %+v", view.State, view.Check)
+	}
+	if exists(check.Dir) {
+		t.Fatalf("the check's worktrees are still there")
+	}
+	a := must2(w.Agents.Get(agent))
+	if !exists(filepath.Join(a.Worktree.Path, "fix.txt")) {
+		t.Fatalf("the checker's fix did not land on the part's branch")
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("checked again after passing")
+	}
+}
+
+func TestAFailedCheckGoesBackToItsPart(t *testing.T) {
+	verdict := "VERDICT\n" + `{"pass": false, "requirements": [{"text": "a settings page", "met": false, "repo": "demo", "why": "not there"}],
+	 "sendBack": [{"repo": "demo", "missing": ["add the settings page"]}], "visual": ["the header overflows on phone"]}`
+	w, goal, agent, _ := checkedGoal(t, verdict, false)
+	verifyTick(t, w)
+	verifyTick(t, w)
+	check := must2(w.Store.GoalCheck(goal.ID))
+	if check.State != CheckFailed || check.Round != 1 {
+		t.Fatalf("got %+v", check)
+	}
+	text := strings.Join(logTexts(must2(w.Agents.Get(agent))), "\n")
+	if !strings.Contains(text, "add the settings page") || !strings.Contains(text, "header overflows") {
+		t.Fatalf("the part was not told: %s", text)
+	}
+}
+
+func TestAGoalNeedsYouWhenItsChecksRunOut(t *testing.T) {
+	verdict := "VERDICT\n" + `{"pass": false, "requirements": [{"text": "x", "met": false}], "sendBack": [{"repo": "demo", "missing": ["x"]}]}`
+	w, goal, _, _ := checkedGoal(t, verdict, false)
+	_ = w.Store.SetSetting("verify", VerifySettings{On: true, MaxRounds: 0})
+	verifyTick(t, w)
+	verifyTick(t, w)
+	view := must2(w.goalView(goal.ID))
+	if view.State != "needs-you" || view.Next.Action != "answer" || !strings.Contains(view.Next.Text, "goal check") {
+		t.Fatalf("got %s %+v", view.State, view.Next)
+	}
+	// You can still ship past it.
+	w.Hub, w.Native = &fakeHub{}, &fakeNative{}
+	if _, err := w.StartShip(context.Background(), goal.ID, "you"); err == nil {
+		t.Fatalf("shipped past a failed check without force")
+	}
+	if _, err := w.StartShip(context.Background(), goal.ID, "you", true); err != nil {
+		t.Fatalf("force did not ship past the check: %v", err)
+	}
+}
+
+func TestACheckWithoutAVerdictNeedsYou(t *testing.T) {
+	w, goal, _, _ := checkedGoal(t, "I looked around.", false)
+	verifyTick(t, w)
+	verifyTick(t, w)
+	if check := must2(w.Store.GoalCheck(goal.ID)); check.State != CheckNeedsYou || !strings.Contains(check.Note, "no verdict") {
+		t.Fatalf("got %+v", check)
+	}
+}
+
+func TestReadVerdict(t *testing.T) {
+	v, err := ReadVerdict("text\nVERDICT\n```json\n" + `{"pass": true, "requirements": [{"text": "a", "met": false}]}` + "\n```")
+	if err != nil || v.Pass {
+		t.Fatalf("an unmet requirement must fail: %+v %v", v, err)
+	}
+	if _, err := ReadVerdict("no verdict here"); err == nil {
+		t.Fatalf("read a verdict from nothing")
+	}
+	if v, _ := ReadVerdict(passing); !v.Pass || len(v.Fixed) != 1 {
+		t.Fatalf("got %+v", v)
+	}
+}

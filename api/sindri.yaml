@@ -1803,8 +1803,15 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/Error" }
     post:
-      summary: Ship a finished goal. Every unmerged branch is pushed and gets a pull request; Sindri then watches CI and reviews, sends failures back to the part's agent (at most maxRounds times), and merges every pull request with a merge commit once all are green and approved. A part on Claude Code uses Claude's own /ship when it is known to work here (GET /v1/settings/ship). Owner only.
+      summary: Ship a finished goal (done, so its fresh check passed; force ships past a check that failed or needs you). Every unmerged branch is pushed and gets a pull request; Sindri then watches CI and reviews, sends failures back to the part's agent (at most maxRounds times), and merges every pull request with a merge commit once all are green and approved. A part on Claude Code uses Claude's own /ship when it is known to work here (GET /v1/settings/ship). Owner only.
       parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean, description: Ship past a goal check that failed or needs you. }
       responses:
         "202":
           description: Shipping.
@@ -1828,6 +1835,59 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/goals/{id}/check:
+    post:
+      summary: Check the goal again now in a fresh agent, whatever the last check said. Owner only.
+      parameters: [{ $ref: "#/components/parameters/GoalID" }]
+      responses:
+        "202":
+          description: The check, started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoalCheck" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/settings/verify:
+    get:
+      summary: Whether finished goals are checked in a fresh agent, and how many failed checks go back to the parts before the goal needs you.
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [on, maxRounds]
+                properties:
+                  on: { type: boolean }
+                  maxRounds: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      summary: Change them. Owner only.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                on: { type: boolean }
+                maxRounds: { type: integer, minimum: 0, maximum: 10 }
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [on, maxRounds]
+                properties:
+                  on: { type: boolean }
+                  maxRounds: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/goals/{id}/ship/approve:
     post:
       summary: Approve every unmerged pull request of the ship at its current head, for the merge gate. GitHub never lets you approve a pull request opened under your own login, so this is how your approval counts. A push after it needs a new approval. Owner only.
@@ -2228,12 +2288,13 @@ components:
         closedAt: { type: [integer, "null"], description: When you closed the goal without merging it all; null while open. }
         night: { type: boolean, description: Whether the goal starts on its own tonight. Cleared when the night shift starts it. }
         images: { type: array, items: { $ref: "#/components/schemas/GoalImage" } }
-        state: { type: string, enum: [draft, running, needs-you, done, merged, closed] }
+        state: { type: string, enum: [draft, running, verifying, needs-you, done, merged, closed], description: "verifying: every part is done and a fresh agent is checking the goal; it is done once that check passes on its branches as they are now." }
         tasks: { type: array, items: { $ref: "#/components/schemas/GoalTask" } }
         race: { type: boolean, description: Whether the goal races at the night shift. }
         kind: { type: string, enum: [ui, bugfix, refactor, tests, docs, backend, other], description: "What kind of work it is, judged from its text: by Norn's local model, or a keyword guess until it has answered." }
         conduit: { type: string, description: "The conduit you chose for a normal run; empty is Sindri's default." }
         ship: { $ref: "#/components/schemas/Ship" }
+        check: { $ref: "#/components/schemas/GoalCheck" }
         suggestion:
           type: object
           description: For a draft that does not race, the conduit that wins its kind most, once the kind has enough picks. A suggestion only.
@@ -2302,6 +2363,45 @@ components:
             text: { type: string }
             repo: { type: string }
             agent: { type: string }
+    GoalCheck:
+      type: object
+      description: The fresh check of a goal whose parts are all done. A new Claude agent, with no memory of the work, checks each requirement in clean worktrees of the branches, runs the tests and compares the before and after pictures with the goal and its design pictures. It commits small fixes itself; bigger gaps go back to the parts.
+      required: [goalId, state, round, signature, startedAt]
+      properties:
+        goalId: { type: integer }
+        state: { type: string, enum: [checking, passed, failed, needs-you], description: "failed: sent back to the parts, and checked again once they are done. needs-you: out of rounds, or no verdict to act on." }
+        round: { type: integer, description: How many checks have failed. }
+        signature: { type: string, description: The parts' heads the verdict is about; a new commit makes it stale. }
+        agent: { type: string }
+        startedAt: { type: integer }
+        endedAt: { type: integer }
+        note: { type: string }
+        dir: { type: string }
+        verdict:
+          type: object
+          required: [pass, requirements]
+          properties:
+            pass: { type: boolean }
+            requirements:
+              type: array
+              items:
+                type: object
+                required: [text, met]
+                properties:
+                  text: { type: string }
+                  met: { type: boolean }
+                  repo: { type: string }
+                  why: { type: string }
+            fixed: { type: array, items: { type: string }, description: Small fixes the checker committed itself. }
+            sendBack:
+              type: array
+              items:
+                type: object
+                required: [repo, missing]
+                properties:
+                  repo: { type: string }
+                  missing: { type: array, items: { type: string } }
+            visual: { type: array, items: { type: string }, description: Mismatches it saw in the pictures. }
     Ship:
       type: object
       description: A goal being shipped, or shipped. Every branch becomes a pull request; CI failures, conflicts and requested changes go back to the part's agent (or Claude's own /ship watches them); once every pull request is green and approved, all merge with a merge commit.
