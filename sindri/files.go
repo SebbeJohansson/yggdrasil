@@ -421,6 +421,8 @@ type ProjectInfo struct {
 	Path   string  `json:"path"`
 	Branch *string `json:"branch"`
 	Docs   bool    `json:"docs"`
+	// GitHub is the owner/repo of its origin on github.com; absent when it is elsewhere or has none.
+	GitHub string `json:"github,omitempty"`
 }
 
 var (
@@ -450,7 +452,7 @@ func rootDocs(path string) []string {
 }
 
 func describeProject(name, path string) ProjectInfo {
-	info := ProjectInfo{Name: name, Path: path, Docs: exists(filepath.Join(path, "docs", "docs.json")) || len(rootDocs(path)) > 0}
+	info := ProjectInfo{Name: name, Path: path, Docs: exists(filepath.Join(path, "docs", "docs.json")) || len(rootDocs(path)) > 0, GitHub: gitHubRepo(path)}
 	if branch, ok := tryGit(path, "symbolic-ref", "--short", "HEAD"); ok && branch != "" {
 		info.Branch = &branch
 	}
