@@ -145,6 +145,8 @@ type UsageReport struct {
 	Recent  []UsageEntry `json:"recent,omitempty"`
 	Window  UsageWindow  `json:"window"`
 	Copilot CopilotMonth `json:"copilot"`
+	// ClaudeLimits is Claude's own count of the plan's limits; nil when unknown.
+	ClaudeLimits *ClaudeLimits `json:"claudeLimits,omitempty"`
 }
 
 // UsageWindow is Claude's plan window: tokens used in it against the budget.
@@ -164,6 +166,8 @@ type CopilotMonth struct {
 	Budget  float64 `json:"budget,omitempty"`
 	// Share is Credits/Budget; 0 when no budget is set.
 	Share float64 `json:"share"`
+	// LastAt is Copilot's newest call ever, in milliseconds; 0 when none.
+	LastAt int64 `json:"lastAt,omitempty"`
 }
 
 // Usage keeps the ledger.
@@ -176,8 +180,10 @@ type Usage struct {
 	Window time.Duration
 	// CopilotBudget is the AI credits Copilot allows in a month; 0 is no share.
 	CopilotBudget float64
-	Logf          func(string, ...any)
-	raised        bool
+	// Limits reads Claude's plan limits; nil leaves them out.
+	Limits *ClaudeLimitsReader
+	Logf   func(string, ...any)
+	raised bool
 }
 
 // migrateUsage adds the columns and indexes made since the table was.
@@ -313,6 +319,7 @@ func (u *Usage) Report(f UsageFilter) (UsageReport, error) {
 	}
 	r.Window = u.windowNow()
 	r.Copilot = u.copilotMonth()
+	r.ClaudeLimits = u.Limits.Latest()
 	return r, nil
 }
 
@@ -351,6 +358,7 @@ func (u *Usage) copilotMonth() CopilotMonth {
 	c := CopilotMonth{Month: start.Format("2006-01"), Budget: u.CopilotBudget}
 	_ = u.Store.db.QueryRow(`SELECT COALESCE(SUM(credits), 0), COALESCE(SUM(tokens_in + tokens_out), 0) FROM usage WHERE engine = 'copilot' AND at >= ?`,
 		start.UnixMilli()).Scan(&c.Credits, &c.Tokens)
+	_ = u.Store.db.QueryRow(`SELECT COALESCE(MAX(at), 0) FROM usage WHERE engine = 'copilot'`).Scan(&c.LastAt)
 	if u.CopilotBudget > 0 {
 		c.Share = c.Credits / u.CopilotBudget
 	}

@@ -144,6 +144,8 @@ func Main(ctx context.Context) error {
 	if url, token := where.URL("gjallar"), env.String("GJALLAR_TOKEN", ""); url != "" && token != "" {
 		s.Usage.Gjallar = alert.NewClient(url, token)
 	}
+	s.Usage.Limits = NewClaudeLimitsReader(claudeDir, p.Logf)
+	go s.Usage.Limits.Run(ctx)
 	agents.OnUsage = s.Usage.Record
 	s.Mount(p)
 	return p.Run(ctx, where.Addr(Name))
