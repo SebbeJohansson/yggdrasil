@@ -141,3 +141,38 @@ func TestReadVerdict(t *testing.T) {
 		t.Fatalf("got %+v", v)
 	}
 }
+
+func TestAGoalBranchMergesOnlyOnceACheckPassedOnIt(t *testing.T) {
+	w, _, agent, _ := checkedGoal(t, passing, false)
+	if err := w.MergeGate(agent, false); err == nil || !strings.Contains(err.Error(), "not been checked") {
+		t.Fatalf("merged before any check: %v", err)
+	}
+	verifyTick(t, w)
+	if err := w.MergeGate(agent, true); err == nil || !strings.Contains(err.Error(), "being checked") {
+		t.Fatalf("forced past a running check: %v", err)
+	}
+	verifyTick(t, w)
+	if err := w.MergeGate(agent, false); err != nil {
+		t.Fatalf("a passed check did not let it merge: %v", err)
+	}
+
+	// A new commit after the check needs a fresh one, or force.
+	a := must2(w.Agents.Get(agent))
+	if err := os.WriteFile(filepath.Join(a.Worktree.Path, "late.txt"), []byte("late\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "late.txt"}, {"commit", "-qm", "A late change"}} {
+		if out, err := exec.Command("git", append([]string{"-C", a.Worktree.Path}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := w.MergeGate(agent, false); err == nil || !strings.Contains(err.Error(), "not on this commit") {
+		t.Fatalf("merged a commit the check never saw: %v", err)
+	}
+	if err := w.MergeGate(agent, true); err != nil {
+		t.Fatalf("merge anyway was refused: %v", err)
+	}
+	if err := w.MergeGate("not-a-goal-agent", false); err != nil {
+		t.Fatalf("gated a branch outside any goal: %v", err)
+	}
+}

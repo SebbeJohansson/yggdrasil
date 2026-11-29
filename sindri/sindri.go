@@ -96,6 +96,16 @@ func (s *Sindri) Mount(p *part.Part) {
 	})
 	p.Handle("POST /v1/agents/{id}/checks", s.startChecks)
 	p.Handle("POST /v1/agents/{id}/merge", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Force bool `json:"force"`
+		}
+		_ = part.Decode(r, &body) // an empty body is no force
+		if s.Work != nil {
+			if err := s.Work.MergeGate(r.PathValue("id"), body.Force); err != nil {
+				fail(w, err)
+				return
+			}
+		}
 		done(w)(s.Agents.Merge(r.PathValue("id")))
 	})
 	p.Handle("POST /v1/agents/{id}/pull-request", func(w http.ResponseWriter, r *http.Request) {

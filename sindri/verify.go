@@ -186,6 +186,52 @@ func (w *Work) gateView(view *GoalView) {
 	}
 }
 
+// MergeGate is whether an agent's branch may merge: a goal's branch merges
+// only once a fresh check passed on it as it is now, whatever state the goal
+// reads (a screenshot agent still at work keeps it "running"). Force merges
+// past a check that finished without passing, as ship does, but never past a
+// check that is still running. Branches outside a goal are not gated.
+func (w *Work) MergeGate(agentID string, force bool) error {
+	if !w.VerifySettings().On {
+		return nil
+	}
+	tasks, err := w.Store.GoalTasks()
+	if err != nil {
+		return err
+	}
+	var task *Task
+	for i := range tasks {
+		if tasks[i].Agent == agentID {
+			task = &tasks[i]
+		}
+	}
+	if task == nil {
+		return nil
+	}
+	goal, err := w.Store.Goal(*task.GoalID)
+	if err != nil || goal == nil || goal.ClosedAt != nil {
+		return err
+	}
+	a, err := w.Agents.Get(agentID)
+	if err != nil || a.Worktree == nil {
+		return nil // Merge itself says why it cannot
+	}
+	check, _ := w.Store.GoalCheck(goal.ID)
+	head := nullString(task.Project, "") + "@" + a.Worktree.Head()
+	switch {
+	case check != nil && check.State == CheckPassed && slices.Contains(strings.Split(check.Signature, ","), head):
+		return nil
+	case check != nil && check.State == CheckRunning:
+		return httpErr(409, "goal %d is being checked in a fresh agent; merge once the check passes", goal.ID)
+	case force:
+		return nil
+	case check == nil:
+		return httpErr(409, "goal %d has not been checked yet; it merges once a fresh check passes on this branch (merge anyway to skip it)", goal.ID)
+	default:
+		return httpErr(409, "goal %d's last check (%s) was not on this commit or did not pass; it merges once a fresh check passes (merge anyway to skip it)", goal.ID, check.State)
+	}
+}
+
 // --- checking --------------------------------------------------------------------------
 
 // VerifyTick starts checks for goals whose parts are all done, and reads the
