@@ -2653,3 +2653,4 @@ components:
         path: { type: string }
         branch: { type: [string, "null"] }
         docs: { type: boolean }
+        github: { type: string, description: "The owner/repo of its origin on github.com; absent when it is elsewhere or has no origin. Shipping a goal needs it." }
