@@ -159,7 +159,16 @@ func NextFor(tasks []GoalTask) GoalNext {
 		}
 	}
 	if running {
-		return GoalNext{Action: "none", Text: "Agents are working"}
+		var busy []string
+		for _, t := range tasks {
+			if t.Status == "running" && repoOf(t) != "" {
+				busy = append(busy, repoOf(t))
+			}
+		}
+		if len(busy) == 0 {
+			return GoalNext{Action: "none", Text: "Agents are working"}
+		}
+		return GoalNext{Action: "none", Text: "Agents are working on " + strings.Join(busy, ", ")}
 	}
 	if GoalState(tasks) == "merged" {
 		return GoalNext{Action: "none", Text: "Merged"}

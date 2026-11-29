@@ -29,3 +29,18 @@ func TestGoalState(t *testing.T) {
 		}
 	}
 }
+
+func TestNextNamesRunningParts(t *testing.T) {
+	repo := func(s string) *string { return &s }
+	main := "main"
+	tasks := []GoalTask{
+		{ID: 1, Repo: repo("desktop"), Status: "done", Branch: &main, Merged: true},
+		{ID: 2, Repo: repo("mobile"), Status: "running", Branch: &main, Merged: true},
+	}
+	if got := NextFor(tasks).Text; got != "Agents are working on mobile" {
+		t.Errorf("next = %q", got)
+	}
+	if got := NextFor([]GoalTask{{ID: 1, Status: "running"}}).Text; got != "Agents are working" {
+		t.Errorf("next without a repo = %q", got)
+	}
+}

@@ -1001,7 +1001,8 @@ func (w *Work) TaskViews(tasks []Task) []TaskView {
 		default:
 			view.Status = "gone"
 		}
-		if current && view.Status == "done" && photographing[t.Agent] {
+		// Pictures hold back review, not a branch already merged.
+		if current && view.Status == "done" && photographing[t.Agent] && (s.agent.Worktree == nil || !s.agent.Worktree.IsLanded()) {
 			view.Status = "running"
 		}
 		if known {
