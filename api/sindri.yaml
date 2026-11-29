@@ -2704,6 +2704,37 @@ components:
             branch: { type: string }
             dirty: { type: boolean }
         screenshots: { type: array, items: { type: object } }
+        head: { type: string, description: The branch's tip; absent when the branch is gone. }
+        behind: { type: integer, description: Commits on base the branch lacks; absent when none or merged. }
+        asked: { type: string, description: "The goal's title, else the agent's task name. An agent's review only, like report, notDone, tests and held." }
+        report: { type: string, description: "The agent's last message, at most 4000 characters; absent while it works." }
+        notDone: { type: array, items: { type: string }, description: 'Its "Not done:" lines, without the prefix.' }
+        tests:
+          type: object
+          description: The package.json test run Sindri made itself.
+          required: [status, command, head, current]
+          properties:
+            status: { type: string, enum: [running, passed, failed] }
+            command: { type: string }
+            head: { type: string }
+            current: { type: boolean, description: False when the branch has moved since the run. }
+            exitCode: { type: integer }
+        held:
+          type: object
+          description: Present when a merge without force would be refused by the goal check.
+          required: [reason, canForce]
+          properties:
+            reason: { type: string }
+            canForce: { type: boolean, description: False while the check runs. }
+        omitted:
+          type: array
+          description: Files whose diff keeps only its "diff --git" line. diffTruncated is true when one is too long.
+          items:
+            type: object
+            required: [path, why]
+            properties:
+              path: { type: string }
+              why: { type: string, enum: [generated, "too long"] }
     Check:
       type: object
       required: [kind, status, head, command, startedAt, output]

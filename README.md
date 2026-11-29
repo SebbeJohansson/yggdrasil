@@ -416,6 +416,13 @@ ships past a check that failed.
 | `POST /v1/goals/{id}/check` | owner | check again now, whatever the last check said |
 | `GET /v1/settings/verify`, `PATCH` | owner to change | `{ on, maxRounds }` |
 
+A branch's review (`GET /v1/agents/{id}/review`) carries more than the diff:
+what was asked, the agent's last message and its "Not done:" lines, the test
+run and whether it was on this commit, how many commits base has moved on, and
+whether the goal check holds the merge (`held`, said before Merge refuses).
+The diff holds whole files: large lockfiles and other generated files, and
+what does not fit, are named in `omitted`.
+
 Every visual change gets before and after pictures: the photographer saves
 `<view>.before.png` from the base branch beside each after picture (for a new
 view, the place it is added to), and is sent back when one is missing. Parts

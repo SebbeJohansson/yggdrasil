@@ -149,9 +149,17 @@ func TestAGoalBranchMergesOnlyOnceACheckPassedOnIt(t *testing.T) {
 	if err := w.MergeGate(agent, false); err == nil || !strings.Contains(err.Error(), "not been checked") {
 		t.Fatalf("merged before any check: %v", err)
 	}
+	held := &Review{BranchExists: true, Commits: []Commit{{Hash: "a"}}}
+	if w.annotate(held, agent); held.Held == nil || !held.Held.CanForce || held.Asked == "" {
+		t.Fatalf("the review did not say the check holds it: %+v", held)
+	}
 	verifyTick(t, w)
 	if err := w.MergeGate(agent, true); err == nil || !strings.Contains(err.Error(), "being checked") {
 		t.Fatalf("forced past a running check: %v", err)
+	}
+	held.Held = nil
+	if w.annotate(held, agent); held.Held == nil || held.Held.CanForce {
+		t.Fatalf("a running check cannot be forced: %+v", held.Held)
 	}
 	verifyTick(t, w)
 	if err := w.MergeGate(agent, false); err != nil {

@@ -497,6 +497,16 @@ type Review struct {
 		Count    int    `json:"count"`
 	} `json:"unpushed,omitempty"`
 	Screenshots []Screenshot `json:"screenshots,omitempty"`
+	// Head is the branch's tip, and Behind how many commits of base it lacks.
+	Head   string `json:"head,omitempty"`
+	Behind int    `json:"behind,omitempty"`
+	// See review.go for these.
+	Asked   string       `json:"asked,omitempty"`
+	Report  string       `json:"report,omitempty"`
+	NotDone []string     `json:"notDone,omitempty"`
+	Tests   *ReviewTests `json:"tests,omitempty"`
+	Held    *ReviewHold  `json:"held,omitempty"`
+	Omitted []Omitted    `json:"omitted,omitempty"`
 }
 
 func (w *Worktree) branchExists() bool {
@@ -743,6 +753,7 @@ func (w *Worktree) ReviewOf(commitHash string) (*Review, error) {
 		}
 	} else {
 		review.BranchExists = true
+		review.Head, _ = tryGit(w.Repo, "rev-parse", "--short", w.Branch)
 		from := w.Base
 		if gitOK(w.Repo, "merge-base", "--is-ancestor", w.BaseCommit, w.Branch) {
 			from = w.BaseCommit
@@ -762,6 +773,7 @@ func (w *Worktree) ReviewOf(commitHash string) (*Review, error) {
 			rangeSpec = from + "..." + w.Branch
 		} else {
 			review.Conflicts = w.conflicts()
+			review.Behind = count(w.Repo, "rev-list", "--count", w.Branch+".."+w.Base)
 		}
 		commit, err := findCommit(review.Commits, commitHash, w.Branch)
 		if err != nil {
@@ -774,12 +786,9 @@ func (w *Worktree) ReviewOf(commitHash string) (*Review, error) {
 		}
 	}
 	review.Files = w.numstat(spec...)
-	diff, _ := git(w.Repo, append([]string{"diff"}, spec...)...)
-	if len(diff) > DiffMax {
-		review.Diff, review.DiffTruncated = diff[:DiffMax], true
-	} else {
-		review.Diff = diff
-	}
+	diff, _ := git(w.Repo, append([]string{"-c", "core.quotepath=false", "diff"}, spec...)...)
+	review.Diff, review.Omitted = fitDiff(diff, DiffMax)
+	review.DiffTruncated = slices.ContainsFunc(review.Omitted, func(o Omitted) bool { return o.Why == "too long" })
 	return review, nil
 }
 

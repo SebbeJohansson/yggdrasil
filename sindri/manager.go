@@ -1436,6 +1436,7 @@ func (m *Manager) Review(id, commit string) (any, error) {
 			return nil, err
 		}
 		review.Screenshots = ListScreenshots(m.shotDir(id), id)
+		review.describe(a)
 		return review, nil
 	})
 }
