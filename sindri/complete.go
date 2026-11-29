@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,6 +35,9 @@ type CompleteRequest struct {
 	Model string `json:"model"`
 	// Feature is what asked, e.g. the Norn feature, for the usage ledger.
 	Feature string `json:"feature"`
+	// Session and GoalID are the conversation and goal it was for, for the usage ledger.
+	Session string `json:"session"`
+	GoalID  int64  `json:"goalId"`
 }
 
 // CompleteAnswer is the answer, and who gave it.
@@ -41,8 +45,9 @@ type CompleteAnswer struct {
 	Text   string `json:"text"`
 	Engine string `json:"engine"`
 	Model  string `json:"model"`
-	// used is what the call cost, for the usage ledger.
-	used UsageEntry
+	// used is what the call cost, for the usage ledger: one entry, or one
+	// per model call Copilot made.
+	used []UsageEntry
 }
 
 // CompleteEngine is which engine answers now, "" when neither can.
@@ -80,6 +85,7 @@ func (m *Manager) Complete(ctx context.Context, req CompleteRequest) (CompleteAn
 	defer cancel()
 	model := req.Model
 	var command *exec.Cmd
+	var session string
 	if engine == "claude" {
 		if model == "" {
 			model = "haiku"
@@ -102,6 +108,9 @@ func (m *Manager) Complete(ctx context.Context, req CompleteRequest) (CompleteAn
 		if model != "" {
 			args = append(args, "--model", model)
 		}
+		// A session of its own, read for its tokens afterwards and then removed.
+		session = newID()
+		args = append(args, "--session-id", session)
 		command = exec.CommandContext(ctx, m.options.CopilotBin, args...)
 	}
 	command.Dir = dir
@@ -109,14 +118,20 @@ func (m *Manager) Complete(ctx context.Context, req CompleteRequest) (CompleteAn
 	command.Stdout, command.Stderr = &stdout, &stderr
 	runErr := command.Run()
 	var text string
-	var used UsageEntry
+	var used []UsageEntry
 	if engine == "claude" {
-		used.Model, used.TokensIn, used.TokensOut, used.CostUSD = claudeTokens(stdout.Bytes())
+		e := claudeTokens(stdout.Bytes())
+		if e.Model == "" {
+			e.Model = model
+		}
+		used = []UsageEntry{e}
 		text, err = claudeResult(stdout.Bytes())
 		if expired := (*loginExpiredError)(nil); errors.As(err, &expired) {
 			m.login.MarkExpired(expired.text)
 		}
 	} else {
+		used = copilotUsage(m.options.CopilotHome, session)
+		_ = os.RemoveAll(filepath.Join(m.options.CopilotHome, "session-state", session))
 		text, err = copilotResult(stdout.Bytes())
 	}
 	if err != nil || runErr != nil {
@@ -131,9 +146,6 @@ func (m *Manager) Complete(ctx context.Context, req CompleteRequest) (CompleteAn
 			detail = detail[:300]
 		}
 		return CompleteAnswer{}, fmt.Errorf("%s did not answer: %s", engine, detail)
-	}
-	if used.Model == "" {
-		used.Model = model
 	}
 	return CompleteAnswer{Text: text, Engine: engine, Model: model, used: used}, nil
 }
@@ -202,9 +214,11 @@ func (s *Sindri) complete(w http.ResponseWriter, r *http.Request) {
 		part.Error(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if answer.Engine == "claude" {
-		e := answer.used
-		e.Source, e.Caller, e.Feature = "complete", part.Caller(r), req.Feature
+	for _, e := range answer.used {
+		e.Source, e.Caller, e.Session, e.GoalID = "complete", part.Caller(r), req.Session, req.GoalID
+		if req.Feature != "" {
+			e.Feature = req.Feature
+		}
 		s.Usage.Record(e)
 	}
 	part.JSON(w, http.StatusOK, answer)

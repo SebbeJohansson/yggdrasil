@@ -50,6 +50,7 @@ func (s *Sindri) Mount(p *part.Part) {
 	p.Handle("GET /v1/complete", s.completeEngine)
 	p.Handle("POST /v1/complete", s.complete)
 	p.Handle("GET /v1/usage", s.usage)
+	p.Handle("POST /v1/usage", s.reportUsage)
 	p.Handle("GET /v1/claude-login", s.claudeLoginState)
 	p.Handle("POST /v1/claude-login", s.claudeLoginStart)
 	p.Handle("POST /v1/claude-login/code", s.claudeLoginCode)

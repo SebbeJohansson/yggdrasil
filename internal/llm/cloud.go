@@ -131,7 +131,7 @@ func (c *Client) cloudAsk(ctx context.Context, purpose string, messages []Messag
 	ctx, cancel := context.WithTimeout(ctx, max(timeout, 45*time.Second)+15*time.Second)
 	defer cancel()
 	system, prompt := cloudPrompt(messages, options)
-	answer, err := c.Cloud(ctx, system, prompt)
+	answer, err := c.Cloud(context.WithValue(ctx, purposeKey{}, purpose), system, prompt)
 	if answer.Engine != "" {
 		call.Backend, call.Model = answer.Engine, answer.Model
 	}

@@ -676,20 +676,36 @@ func strike(args []string) int {
 func usageCommand(args []string) int {
 	set := flag.NewFlagSet("usage", flag.ContinueOnError)
 	asJSON := set.Bool("json", false, "print what Sindri answered")
-	since := set.String("since", "", "a date or RFC 3339 time (default 7 days ago)")
+	since := set.String("since", "", "a date or RFC 3339 time (default 7 days ago; a goal or conversation whole)")
+	goal := set.String("goal", "", "only this goal's usage")
+	session := set.String("session", "", "only this Norn conversation's usage")
 	if _, err := flags(set, args); err != nil {
 		return failed("usage", err)
 	}
+	query := url.Values{}
+	for key, value := range map[string]string{"since": *since, "goal": *goal, "session": *session} {
+		if value != "" {
+			query.Set(key, value)
+		}
+	}
 	path := "/v1/usage"
-	if *since != "" {
-		path += "?since=" + url.QueryEscape(*since)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
 	}
 	var report struct {
 		Total    usageTotal   `json:"total"`
 		ByDay    []usageTotal `json:"byDay"`
 		ByGoal   []usageTotal `json:"byGoal"`
 		ByCaller []usageTotal `json:"byCaller"`
-		Window   struct {
+		ByEngine []usageTotal `json:"byEngine"`
+		ByModel  []usageTotal `json:"byModel"`
+		Copilot  struct {
+			Month   string  `json:"month"`
+			Credits float64 `json:"credits"`
+			Budget  float64 `json:"budget"`
+			Share   float64 `json:"share"`
+		} `json:"copilot"`
+		Window struct {
 			Hours  float64 `json:"hours"`
 			Tokens int64   `json:"tokens"`
 			Budget int64   `json:"budget"`
@@ -703,19 +719,24 @@ func usageCommand(args []string) int {
 		return printJSON(report)
 	}
 	line := func(t usageTotal, key string) {
-		fmt.Fprintf(out, "  %-18s %5d calls  %9d in  %8d out  ≈$%.2f\n", key, t.Calls, t.TokensIn, t.TokensOut, t.CostUSD)
+		fmt.Fprintf(out, "  %-18s %5d calls  %9d in (%d cached)  %8d out  ≈$%.2f  %.1f credits\n", key, t.Calls, t.TokensIn, t.CacheRead, t.TokensOut, t.CostUSD, t.Credits)
 	}
-	fmt.Fprintln(out, "Claude usage")
+	fmt.Fprintln(out, "Claude and Copilot usage")
 	line(report.Total, "total")
 	if report.Window.Budget > 0 {
 		fmt.Fprintf(out, "  last %gh: %d of %d tokens (%.0f%%)\n", report.Window.Hours, report.Window.Tokens, report.Window.Budget, report.Window.Share*100)
 	} else {
 		fmt.Fprintf(out, "  last %gh: %d tokens (no budget set: SINDRI_USAGE_BUDGET)\n", report.Window.Hours, report.Window.Tokens)
 	}
+	if report.Copilot.Budget > 0 {
+		fmt.Fprintf(out, "  Copilot %s: %.1f of %g AI credits (%.0f%%)\n", report.Copilot.Month, report.Copilot.Credits, report.Copilot.Budget, report.Copilot.Share*100)
+	} else {
+		fmt.Fprintf(out, "  Copilot %s: %.1f AI credits\n", report.Copilot.Month, report.Copilot.Credits)
+	}
 	for _, group := range []struct {
 		title string
 		rows  []usageTotal
-	}{{"By day", report.ByDay}, {"By goal", report.ByGoal}, {"By caller", report.ByCaller}} {
+	}{{"By day", report.ByDay}, {"By goal", report.ByGoal}, {"By caller", report.ByCaller}, {"By engine", report.ByEngine}, {"By model", report.ByModel}} {
 		fmt.Fprintln(out, group.title)
 		if len(group.rows) == 0 {
 			fmt.Fprintln(out, "  nothing yet")
@@ -737,6 +758,8 @@ type usageTotal struct {
 	Key       string  `json:"key"`
 	Calls     int     `json:"calls"`
 	TokensIn  int64   `json:"tokensIn"`
+	CacheRead int64   `json:"cacheRead"`
 	TokensOut int64   `json:"tokensOut"`
+	Credits   float64 `json:"credits"`
 	CostUSD   float64 `json:"costUsd"`
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCloudModeAnswersInsteadOfTheLocalModel(t *testing.T) {
@@ -74,5 +75,21 @@ func TestCloudToolTurns(t *testing.T) {
 	turn, err = c.ToolChat(context.Background(), []ToolMessage{{Role: "user", Content: &q}}, []Tool{tool}, Options{})
 	if err != nil || turn.Content != "LIN-1 is the bug." || len(turn.ToolCalls) != 0 {
 		t.Fatalf("answer turn %+v, %v", turn, err)
+	}
+}
+
+func TestCloudCallSaysWhatItIsFor(t *testing.T) {
+	var purpose, session string
+	c := &Client{Cloud: func(ctx context.Context, _, _ string) (CloudAnswer, error) {
+		purpose, session = CallTags(ctx)
+		return CloudAnswer{Text: "ok"}, nil
+	}}
+	c.SetCloud(true)
+	ctx := WithExchange(context.Background(), "goal-4", time.Now())
+	if _, err := c.Chat(ctx, []Message{{Role: "user", Content: "Hi"}}, Options{Purpose: "answer"}); err != nil {
+		t.Fatal(err)
+	}
+	if purpose != "answer" || session != "goal-4" {
+		t.Fatalf("purpose %q, session %q", purpose, session)
 	}
 }

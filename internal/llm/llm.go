@@ -127,6 +127,18 @@ func WithExchange(ctx context.Context, session string, at time.Time) context.Con
 	return context.WithValue(ctx, exchangeKey{}, exchange{session: session, at: at.UnixMilli()})
 }
 
+type purposeKey struct{}
+
+// CallTags is what a cloud call is for and the conversation it is in, for
+// a CloudFunc to pass on to the usage ledger; empty when ctx does not say.
+func CallTags(ctx context.Context) (purpose, session string) {
+	purpose, _ = ctx.Value(purposeKey{}).(string)
+	if ex, ok := ctx.Value(exchangeKey{}).(exchange); ok {
+		session = ex.session
+	}
+	return purpose, session
+}
+
 // Note hands Record a call made some other way (a Claude agent through
 // Sindri), in the conversation and message ctx is marked with.
 func (c *Client) Note(ctx context.Context, call Call) {

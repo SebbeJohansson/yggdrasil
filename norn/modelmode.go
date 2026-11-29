@@ -18,6 +18,8 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"yggdrasil/internal/llm"
@@ -91,7 +93,13 @@ func (n *Norn) askCloud(ctx context.Context, system, prompt string) (llm.CloudAn
 	if deadline, ok := ctx.Deadline(); ok {
 		limit = time.Until(deadline)
 	}
-	err := n.Sindri.callWithin(ctx, limit, http.MethodPost, "/v1/complete", map[string]string{"system": system, "prompt": prompt}, &answer)
+	// What it is for and which conversation, for Sindri's usage ledger.
+	purpose, session := llm.CallTags(ctx)
+	body := map[string]any{"system": system, "prompt": prompt, "feature": purpose, "session": session}
+	if goal, err := strconv.ParseInt(strings.TrimPrefix(session, "goal-"), 10, 64); err == nil && strings.HasPrefix(session, "goal-") && goal > 0 {
+		body["goalId"] = goal
+	}
+	err := n.Sindri.callWithin(ctx, limit, http.MethodPost, "/v1/complete", body, &answer)
 	return llm.CloudAnswer{Text: answer.Text, Engine: answer.Engine, Model: answer.Model}, err
 }
 
@@ -166,4 +174,3 @@ func (n *Norn) setModelMode(w http.ResponseWriter, r *http.Request) {
 	n.logf("model mode: %s, privacy %s", body.Mode, body.Privacy)
 	part.JSON(w, http.StatusOK, n.modelModeView(r.Context(), body))
 }
-

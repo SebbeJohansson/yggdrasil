@@ -45,6 +45,8 @@ import (
 //	YGG_GJALLAR_URL     Gjallar, whose alerts self-repair reads; GJALLAR_TOKEN is Sindri's token there
 //	SINDRI_USAGE_BUDGET tokens the plan allows per window; the usage ledger raises claude-usage at 80% of it (0: no alert)
 //	SINDRI_USAGE_WINDOW the plan's window (5h)
+//	SINDRI_COPILOT_MONTHLY_CREDITS Copilot's AI credits a month, for the share used (100; 0: no share)
+//	COPILOT_HOME        where Copilot CLI keeps its sessions, read for their tokens (~/.copilot)
 //	SINDRI_WHY_TIMEOUT  how long a goal's start waits for Norn's why before going without it (30s)
 func Main(ctx context.Context) error {
 	tokens, err := env.Tokens("SINDRI_TOKENS")
@@ -137,7 +139,8 @@ func Main(ctx context.Context) error {
 	if s.Cloud, err = NewCloud(store, cli); err != nil {
 		return err
 	}
-	s.Usage = &Usage{Store: store, Budget: int64(env.Int("SINDRI_USAGE_BUDGET", 0)), Window: env.Duration("SINDRI_USAGE_WINDOW", 5*time.Hour), Logf: p.Logf}
+	s.Usage = &Usage{Store: store, Budget: int64(env.Int("SINDRI_USAGE_BUDGET", 0)), Window: env.Duration("SINDRI_USAGE_WINDOW", 5*time.Hour),
+		CopilotBudget: float64(env.Int("SINDRI_COPILOT_MONTHLY_CREDITS", 100)), Logf: p.Logf}
 	if url, token := where.URL("gjallar"), env.String("GJALLAR_TOKEN", ""); url != "" && token != "" {
 		s.Usage.Gjallar = alert.NewClient(url, token)
 	}

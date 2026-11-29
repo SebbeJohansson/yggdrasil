@@ -139,12 +139,15 @@ type Agent struct {
 	Queued             []string      `json:"queued,omitempty"`
 	UsageLimited       bool          `json:"usageLimited,omitempty"`
 	// LoginExpired is set when its last turn failed because Claude Code's sign-in ran out.
-	LoginExpired    bool    `json:"loginExpired,omitempty"`
-	Engine          string  `json:"engine,omitempty"`
-	ClaudeSession   bool    `json:"claudeSession,omitempty"`
-	CopilotSession  bool    `json:"copilotSession,omitempty"`
-	PremiumRequests float64 `json:"premiumRequests,omitempty"`
-	Task            string  `json:"task,omitempty"`
+	LoginExpired   bool   `json:"loginExpired,omitempty"`
+	Engine         string `json:"engine,omitempty"`
+	ClaudeSession  bool   `json:"claudeSession,omitempty"`
+	CopilotSession bool   `json:"copilotSession,omitempty"`
+	// CopilotCredits is the AI credits its Copilot session has used, and
+	// CopilotCalls how many of its model calls are in the usage ledger.
+	CopilotCredits float64 `json:"copilotCredits,omitempty"`
+	CopilotCalls   int     `json:"copilotCalls,omitempty"`
+	Task           string  `json:"task,omitempty"`
 	// Session is the Norn conversation the agent posts into; empty when none.
 	Session string `json:"session,omitempty"`
 	// Herdr is set for an agent running in a herdr pane (Engine "herdr").
@@ -376,11 +379,6 @@ func (a *Agent) applyCopilot(event map[string]any, now int64) {
 			a.Tool = name
 		}
 	case "result":
-		if usage, ok := event["usage"].(map[string]any); ok {
-			if premium, ok := usage["premiumRequests"].(float64); ok {
-				a.PremiumRequests += premium
-			}
-		}
 		a.NumTurns++
 		a.Tool = ""
 		code, hasCode := event["exitCode"].(float64)
@@ -389,7 +387,7 @@ func (a *Agent) applyCopilot(event map[string]any, now int64) {
 			a.addLog(LogEntry{At: now, Kind: "error", Text: fmt.Sprintf("copilot turn failed (exit %v)", code)})
 		} else {
 			a.Status = Waiting
-			a.addLog(LogEntry{At: now, Kind: "result", Text: fmt.Sprintf("turn done (%v Copilot premium requests so far)", a.PremiumRequests)})
+			a.addLog(LogEntry{At: now, Kind: "result", Text: "turn done"})
 		}
 	default:
 		if strings.HasSuffix(kind, "error") {

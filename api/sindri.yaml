@@ -126,9 +126,11 @@ paths:
         "500": { $ref: "#/components/responses/Error" }
   /v1/usage:
     get:
-      summary: Claude usage from `since` on (default 7 days), totalled by day, goal and caller, with the share of the plan's window used. Every agent turn and every /v1/complete call is in the ledger.
+      summary: Claude and Copilot usage from `since` on (default 7 days; a goal or conversation whole), totalled by day, goal, caller, engine, model and agent, with Claude's share of the plan's window and Copilot's AI credits this month. Every agent turn, every /v1/complete call and every call a device reported is in the ledger.
       parameters:
         - { name: since, in: query, schema: { type: string }, description: "A date (2026-11-01), an RFC 3339 time or milliseconds." }
+        - { name: goal, in: query, schema: { type: integer }, description: Only this goal's usage, with its newest entries in `recent`. }
+        - { name: session, in: query, schema: { type: string }, description: Only this Norn conversation's usage, with its newest entries in `recent`. }
       responses:
         "200":
           description: The totals.
@@ -136,21 +138,63 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [since, total, byDay, byGoal, byCaller, window]
+                required: [since, total, byDay, byGoal, byCaller, byEngine, byModel, byAgent, window, copilot]
                 properties:
                   since: { type: integer }
+                  goalId: { type: integer }
+                  session: { type: string }
                   total: { $ref: "#/components/schemas/UsageTotal" }
                   byDay: { type: array, items: { $ref: "#/components/schemas/UsageTotal" } }
                   byGoal: { type: array, items: { $ref: "#/components/schemas/UsageTotal" }, description: 'key is the goal id; "" is work with no goal.' }
-                  byCaller: { type: array, items: { $ref: "#/components/schemas/UsageTotal" }, description: 'key is "agent", or the part that asked for answers ("norn"), with ":feature" when it said.' }
+                  byCaller: { type: array, items: { $ref: "#/components/schemas/UsageTotal" }, description: 'key is "agent", the part that asked for answers ("norn", with ":feature" when it said), or "device:<name>".' }
+                  byEngine: { type: array, items: { $ref: "#/components/schemas/UsageTotal" }, description: key is claude or copilot. }
+                  byModel: { type: array, items: { $ref: "#/components/schemas/UsageTotal" } }
+                  byAgent: { type: array, items: { $ref: "#/components/schemas/UsageTotal" }, description: key is the agent id. }
+                  recent: { type: array, items: { $ref: "#/components/schemas/UsageEntry" }, description: The newest 50, only with goal or session. }
                   window:
                     type: object
+                    description: Claude's plan window.
                     required: [hours, tokens, share]
                     properties:
                       hours: { type: number }
                       tokens: { type: integer }
                       budget: { type: integer }
                       share: { type: number }
+                  copilot:
+                    type: object
+                    description: Copilot's AI credits this calendar month, against SINDRI_COPILOT_MONTHLY_CREDITS.
+                    required: [month, credits, tokens, share]
+                    properties:
+                      month: { type: string, description: 2026-11 }
+                      credits: { type: number }
+                      tokens: { type: integer }
+                      budget: { type: number }
+                      share: { type: number }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Calls a paired device made to Claude or Copilot itself (the phone's Claude bridge), so they count in the window and the month. An entry's `ref` is the device's own id for it; one sent again is counted once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device, entries]
+              properties:
+                device: { type: string }
+                entries: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/UsageEntry" } }
+      responses:
+        "200":
+          description: Taken.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received]
+                properties:
+                  received: { type: integer }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Error" }
@@ -183,6 +227,8 @@ paths:
                 prompt: { type: string }
                 model: { type: string }
                 feature: { type: string, description: What asked, for the usage ledger. }
+                session: { type: string, description: The Norn conversation it is for, for the usage ledger. }
+                goalId: { type: integer, description: The goal it is for, for the usage ledger. }
       responses:
         "200":
           description: The answer.
@@ -2169,13 +2215,39 @@ components:
   schemas:
     UsageTotal:
       type: object
-      required: [key, calls, tokensIn, tokensOut, costUsd]
+      required: [key, calls, tokensIn, cacheRead, cacheWrite, tokensOut, reasoning, costUsd, credits]
       properties:
         key: { type: string }
         calls: { type: integer }
-        tokensIn: { type: integer }
+        tokensIn: { type: integer, description: All the input, cacheRead and cacheWrite included. }
+        cacheRead: { type: integer }
+        cacheWrite: { type: integer }
         tokensOut: { type: integer }
+        reasoning: { type: integer }
+        costUsd: { type: number, description: Claude's API-equivalent cost. }
+        credits: { type: number, description: Copilot's AI credits. }
+    UsageEntry:
+      type: object
+      required: [at, source, engine, tokensIn, tokensOut]
+      properties:
+        at: { type: integer }
+        source: { type: string, enum: [agent, complete, device] }
+        engine: { type: string, enum: [claude, copilot] }
+        caller: { type: string }
+        feature: { type: string }
+        agent: { type: string }
+        goalId: { type: integer }
+        session: { type: string }
+        device: { type: string }
+        ref: { type: string, description: The device's own id for it (POST only). }
+        model: { type: string }
+        tokensIn: { type: integer, description: All the input, cacheRead and cacheWrite included. }
+        cacheRead: { type: integer }
+        cacheWrite: { type: integer }
+        tokensOut: { type: integer }
+        reasoning: { type: integer }
         costUsd: { type: number }
+        credits: { type: number }
     ClaudeLogin:
       type: object
       required: [state]
@@ -2561,6 +2633,7 @@ components:
         startedAt: { type: integer }
         lastActivity: { type: integer }
         costUsd: { type: number }
+        copilotCredits: { type: number, description: A Copilot agent's AI credits so far. }
         numTurns: { type: integer }
         engine: { type: string, enum: [copilot, opencode], description: Absent for Claude Code. }
         opencode:

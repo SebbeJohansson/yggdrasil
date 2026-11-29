@@ -119,6 +119,10 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("sindri usage schema: %w", err)
 	}
+	if err := migrateUsage(&Store{db: db}); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("sindri usage columns: %w", err)
+	}
 	if _, err := db.Exec(mergedSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("sindri merged schema: %w", err)

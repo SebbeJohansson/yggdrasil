@@ -7,6 +7,7 @@ package sindri
 
 import (
 	"bufio"
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -62,10 +63,12 @@ type StartRequest struct {
 // ManagerOptions configure the manager.
 type ManagerOptions struct {
 	ClaudeBin, CopilotBin string
-	Roots                 []string
-	StatePath             string
-	MaxRunning            int
-	Idle                  time.Duration
+	// CopilotHome is where Copilot CLI keeps its sessions (COPILOT_HOME), read for their tokens.
+	CopilotHome string
+	Roots       []string
+	StatePath   string
+	MaxRunning  int
+	Idle        time.Duration
 	// RemoteControl turns on Remote Control for every Claude process Sindri
 	// starts, except helpers started with NoRemote, so its sessions can be
 	// followed and steered from claude.ai/code and the Claude app.
@@ -121,6 +124,9 @@ func (m *Manager) Login() *ClaudeLogin {
 
 // NewManager loads the agents kept at the state path.
 func NewManager(options ManagerOptions, logf func(string, ...any)) (*Manager, error) {
+	if options.CopilotHome == "" {
+		options.CopilotHome = copilotHome()
+	}
 	m := &Manager{options: options, agents: map[string]*Agent{}, live: map[string]*live{}, checks: map[string]map[string]CheckResult{}, logf: logf, now: time.Now, login: NewClaudeLogin(options.ClaudeBin)}
 	for _, root := range options.Roots {
 		real, err := filepath.EvalSymlinks(root)
@@ -541,6 +547,31 @@ func (m *Manager) launchCopilotLocked(a *Agent, text string) error {
 	return nil
 }
 
+// copilotUsageLocked writes down the model calls a Copilot agent made since
+// it was last looked at, from its session's file (one process per prompt, so
+// each exit is a turn's end), and keeps its credits so far.
+func (m *Manager) copilotUsageLocked(a *Agent) {
+	calls := copilotUsage(m.options.CopilotHome, a.ID)
+	if len(calls) <= a.CopilotCalls {
+		return
+	}
+	fresh := calls[a.CopilotCalls:]
+	a.CopilotCalls = len(calls)
+	var credits float64
+	for _, e := range calls {
+		credits += e.Credits
+	}
+	a.CopilotCredits = credits
+	a.addLog(LogEntry{At: m.ms(), Kind: "result", Text: fmt.Sprintf("≈%.1f Copilot AI credits so far", credits)})
+	if m.OnUsage == nil {
+		return
+	}
+	for _, e := range fresh {
+		e.Source, e.Agent, e.Session = "agent", a.ID, a.Session
+		m.OnUsage(e)
+	}
+}
+
 // watchLocked starts the CLI and reads its JSON lines until it exits.
 func (m *Manager) watchLocked(a *Agent, bin string, args []string, copilot bool) error {
 	command := exec.Command(bin, args...)
@@ -629,12 +660,18 @@ func (m *Manager) onEventLocked(a *Agent, process *live, event map[string]any, c
 		costBefore := a.CostUSD
 		a.applyClaude(event, process.baseCost, m.ms())
 		if m.OnUsage != nil && event["type"] == "result" {
-			in, out := agentUsage(event)
-			model := a.Model
-			if model == "" {
-				model = "default"
+			e := agentUsage(event)
+			if models, ok := event["modelUsage"].(map[string]any); ok {
+				for name := range models {
+					e.Model = name
+					break
+				}
 			}
-			m.OnUsage(UsageEntry{Source: "agent", Agent: a.ID, Model: model, TokensIn: in, TokensOut: out, CostUSD: max(0, a.CostUSD-costBefore)})
+			if e.Model == "" {
+				e.Model = cmp.Or(a.Model, "default")
+			}
+			e.Source, e.Agent, e.Session, e.CostUSD = "agent", a.ID, a.Session, max(0, a.CostUSD-costBefore)
+			m.OnUsage(e)
 		}
 		if a.LoginExpired && event["type"] == "result" {
 			m.login.MarkExpired(a.Result)
@@ -689,6 +726,9 @@ func (m *Manager) onExitLocked(a *Agent, process *live, err error, copilot bool)
 		text = fmt.Sprintf("stopped by a signal (%d)", code)
 	}
 	a.addLog(LogEntry{At: m.ms(), Kind: "exit", Text: text})
+	if copilot {
+		m.copilotUsageLocked(a)
+	}
 	if copilot && a.Status == Done && len(a.Queued) > 0 && a.Engine == "copilot" {
 		queued := strings.Join(a.Queued, "\n\n")
 		a.Queued = nil
