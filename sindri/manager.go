@@ -1211,7 +1211,7 @@ func (m *Manager) photographLocked(a *Agent) {
 	}
 	a.ScreenshotHead = head
 	started, err := m.startLocked(StartRequest{Cwd: w.Path, Label: Clip("screenshots: "+a.Label, 60), Prompt: ScreenshotPrompt(w.Branch, w.Base, dir),
-		PermissionMode: "auto", NoRemote: true, AllowedTools: []string{"Write(/" + dir + "/**)"},
+		PermissionMode: "auto", NoRemote: true, AllowedTools: []string{"Write(/" + dir + "/**)", "Read(/" + dir + "/**)"},
 		DisallowedTools: []string{"Edit", "Bash(git commit:*)", "Bash(git add:*)", "Bash(git push:*)", "Bash(git checkout:*)", "Bash(git reset:*)"}})
 	if err != nil {
 		m.logf("no screenshot agent for %s: %v", a.ID, err)
