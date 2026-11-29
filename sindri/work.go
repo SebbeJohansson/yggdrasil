@@ -208,7 +208,7 @@ func (w *Work) codeRequest(request CodeRequest, project string, slug string, oth
 	}
 	return StartRequest{
 		Cwd: project, Prompt: request.Prompt, Label: project + ": " + request.Name, Model: w.Model, Worktree: true,
-		PermissionMode: "auto", AllowedTools: append(append([]string{}, CodingAllowed...), PlanRules(slug)...),
+		PermissionMode: "auto", AllowedTools: append(append([]string{}, CodingAllowed...), append(PlanRules(slug), "Write(/{shots}/**)", "Read(/{shots}/**)")...),
 		DisallowedTools: CodingDenied, AppendSystemPrompt: system, Slug: slug, Session: request.Session, Engine: request.Engine,
 	}
 }

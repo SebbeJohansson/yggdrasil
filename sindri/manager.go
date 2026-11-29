@@ -309,11 +309,17 @@ func (m *Manager) startLocked(request StartRequest) (*Agent, error) {
 	}
 	label = string([]rune(label)[:min(60, len([]rune(label)))])
 	root := m.worktreesRoot()
+	id := newID()
+	shots := m.shotDir(id)
 	allowed := make([]string, len(request.AllowedTools))
 	for i, rule := range request.AllowedTools {
-		allowed[i] = strings.ReplaceAll(rule, "{worktrees}", root)
+		allowed[i] = strings.NewReplacer("{worktrees}", root, "{shots}", shots).Replace(rule)
 	}
 	system := request.AppendSystemPrompt
+	if strings.Contains(system, "{shots}") {
+		_ = os.MkdirAll(shots, 0o755)
+		system = strings.ReplaceAll(system, "{shots}", shots)
+	}
 	var worktree *Worktree
 	if request.Worktree {
 		repo := RepoRoot(cwd)
@@ -336,7 +342,7 @@ func (m *Manager) startLocked(request StartRequest) (*Agent, error) {
 	system = strings.ReplaceAll(system, "{worktrees}", root)
 	now := m.ms()
 	a := &Agent{
-		ID: newID(), Label: label, Cwd: cwd, PermissionMode: mode, Model: request.Model, AddRoots: request.AddRoots,
+		ID: id, Label: label, Cwd: cwd, PermissionMode: mode, Model: request.Model, AddRoots: request.AddRoots,
 		Worktree: worktree, AllowedTools: allowed, DisallowedTools: request.DisallowedTools, AskTools: request.AskTools, NoTools: request.NoTools,
 		NoRemote: request.NoRemote, AppendSystemPrompt: system, Task: prompt[:min(len(prompt), taskChars)], Status: Starting, Pending: []Pending{},
 		StartedAt: now, LastActivity: now, Log: []LogEntry{}, Session: request.Session,
@@ -1193,6 +1199,20 @@ func (m *Manager) shotDir(id string) string {
 	return filepath.Join(filepath.Dir(m.options.StatePath), "screenshots", id)
 }
 
+// ScreenshotModel is the model the screenshot agent runs on: taking pictures needs no Opus.
+const ScreenshotModel = "sonnet"
+
+// shotsSince is whether dir holds a picture saved at or after the unix time since.
+func shotsSince(dir string, since int64) bool {
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if info, err := entry.Info(); err == nil && strings.HasSuffix(entry.Name(), ".png") && since > 0 && info.ModTime().Unix() >= since {
+			return true
+		}
+	}
+	return false
+}
+
 // photographLocked starts an agent that photographs a branch's visible
 // changes, once per new commit.
 func (m *Manager) photographLocked(a *Agent) {
@@ -1210,8 +1230,11 @@ func (m *Manager) photographLocked(a *Agent) {
 		return
 	}
 	a.ScreenshotHead = head
+	if shotsSince(dir, w.HeadTime()) {
+		return // the part took its own pictures of this commit
+	}
 	started, err := m.startLocked(StartRequest{Cwd: w.Path, Label: Clip("screenshots: "+a.Label, 60), Prompt: ScreenshotPrompt(w.Branch, w.Base, dir),
-		PermissionMode: "auto", NoRemote: true, AllowedTools: []string{"Write(/" + dir + "/**)", "Read(/" + dir + "/**)"},
+		Model: ScreenshotModel, PermissionMode: "auto", NoRemote: true, AllowedTools: []string{"Write(/" + dir + "/**)", "Read(/" + dir + "/**)"},
 		DisallowedTools: []string{"Edit", "Bash(git commit:*)", "Bash(git add:*)", "Bash(git push:*)", "Bash(git checkout:*)", "Bash(git reset:*)"}})
 	if err != nil {
 		m.logf("no screenshot agent for %s: %v", a.ID, err)

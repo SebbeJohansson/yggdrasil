@@ -1012,6 +1012,13 @@ func (w *Worktree) IsEmpty() bool {
 }
 
 // Head is the worktree's current commit.
+// HeadTime is when HEAD was committed, in unix seconds; 0 when unknown.
+func (w *Worktree) HeadTime() int64 {
+	out, _ := tryGit(w.Path, "log", "-1", "--format=%ct")
+	n, _ := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	return n
+}
+
 func (w *Worktree) Head() string {
 	head, _ := tryGit(w.Path, "rev-parse", "--short", "HEAD")
 	return head
