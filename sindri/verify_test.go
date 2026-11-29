@@ -98,6 +98,8 @@ func TestAFailedCheckGoesBackToItsPart(t *testing.T) {
 	if !strings.Contains(text, "add the settings page") || !strings.Contains(text, "header overflows") {
 		t.Fatalf("the part was not told: %s", text)
 	}
+	// The part works on what it was sent back; let that turn end before the temp repo is removed.
+	waitFor(t, w.Agents, agent, func(a *Agent) bool { return !busy(a.Status) })
 }
 
 func TestAGoalNeedsYouWhenItsChecksRunOut(t *testing.T) {
