@@ -22,6 +22,7 @@ import (
 	"yggdrasil/gjallar"
 	"yggdrasil/heimdall"
 	"yggdrasil/hermodr"
+	"yggdrasil/hlidskjalf"
 	"yggdrasil/huginn"
 	"yggdrasil/internal/contract"
 	"yggdrasil/internal/migrate"
@@ -51,6 +52,7 @@ var parts = map[string]struct {
 	"hermodr":    {"carries every message for you to the widget and your phone", hermodr.Main},
 	"loki":       {"tests the watchers: blind spots, and short tricks to see who notices", loki.Main},
 	"heimdall":   {"the security watchman: vulnerable packages, open ports, leaked keys, loose files", heimdall.Main},
+	"hlidskjalf": {"sees all of your Claude Code use: tokens, traces, tool calls, the plan's limits", hlidskjalf.Main},
 	"saga":       {"keeps the story the same on every device: syncs alerts with the phone through Mímir", saga.Main},
 }
 
@@ -58,6 +60,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: ygg <part>    run one part of Yggdrasil")
 	fmt.Fprintln(os.Stderr, "       ygg check <part> [url]   check a running part, built-in or not, against its contract")
 	fmt.Fprintln(os.Stderr, "       ygg migrate from-my-agent|to-my-agent [--replace]   move your data between my-agent and Yggdrasil")
+	fmt.Fprintln(os.Stderr, "       ygg statusline   Claude Code's status line: the plan's limits, handed to Hliðskjálf")
+	fmt.Fprintln(os.Stderr, "       ygg ingest       Claude Code's Stop and SessionEnd hook: Hliðskjálf reads the transcripts now")
 	fmt.Fprintln(os.Stderr, "       ygg version")
 	fmt.Fprintln(os.Stderr, "       ygg upgrade <version>|latest [--from bundle.tar.gz]   this machine to a release (docs/releases.md)")
 	fmt.Fprintln(os.Stderr, "\nasking the running parts (--json for what they answered):")
@@ -83,6 +87,12 @@ func usage() {
 func main() {
 	if len(os.Args) >= 3 && os.Args[1] == "migrate" {
 		os.Exit(withUpdateNotice(func() int { return migrateCommand(os.Args[2:]) }))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "statusline" {
+		os.Exit(statusline(os.Stdin, postPlan))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "ingest" {
+		os.Exit(ingest())
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "upgrade" {
 		os.Exit(upgradeCommand(os.Args[2:]))

@@ -1,0 +1,14 @@
+[Unit]
+Description=Hliðskjálf: sees all of your Claude Code use (Yggdrasil)
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/ygg hlidskjalf
+# Where every part lives; a replaced part is pointed at here.
+EnvironmentFile=-%h/.config/yggdrasil/parts.env
+EnvironmentFile=%h/.config/yggdrasil/hlidskjalf.env
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

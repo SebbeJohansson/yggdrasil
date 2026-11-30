@@ -43,7 +43,9 @@ import (
 //	TIME_ZONE           the night shift's times are in this zone (Europe/Stockholm)
 //	SINDRI_SELF_REPAIR  on: draft goals for Yggdrasil's own alerts and dispatch corrections each night (off)
 //	YGG_GJALLAR_URL     Gjallar, whose alerts self-repair reads; GJALLAR_TOKEN is Sindri's token there
-//	SINDRI_USAGE_BUDGET tokens the plan allows per window; the usage ledger raises claude-usage at 80% of it (0: no alert)
+//	SINDRI_USAGE_BUDGET tokens the plan allows per window; the usage ledger raises claude-usage at 80% of it (0: no alert).
+//	                    Hliðskjálf raises it from the plan's real shares instead: leave this 0 where it runs
+//	YGG_HLIDSKJALF_URL  Hliðskjálf; HLIDSKJALF_TOKEN is Sindri's token there (who asked for each Claude session)
 //	SINDRI_USAGE_WINDOW the plan's window (5h)
 //	SINDRI_COPILOT_MONTHLY_CREDITS Copilot's AI credits a month, for the share used (100; 0: no share)
 //	COPILOT_HOME        where Copilot CLI keeps its sessions, read for their tokens (~/.copilot)
@@ -146,6 +148,9 @@ func Main(ctx context.Context) error {
 	}
 	s.Usage.Limits = NewClaudeLimitsReader(claudeDir, p.Logf)
 	go s.Usage.Limits.Run(ctx)
+	// Hliðskjálf reads every Claude Code transcript; Sindri tells it which
+	// sessions are its agents' and its one-shot answers'.
+	s.Usage.Hlidskjalf = call.New("hlidskjalf", where.URL("hlidskjalf"), env.String("HLIDSKJALF_TOKEN", ""), 10*time.Second)
 	agents.OnUsage = s.Usage.Record
 	s.Mount(p)
 	return p.Run(ctx, where.Addr(Name))

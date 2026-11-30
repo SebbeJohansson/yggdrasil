@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"yggdrasil/hlidskjalf"
 )
 
 var fixedNow = time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC)
@@ -215,5 +217,52 @@ func TestLiveAgentsPutsWhatNeedsYouFirst(t *testing.T) {
 	}
 	if strings.Join(order, ",") != "3,5,2" {
 		t.Fatalf("got %v", order)
+	}
+}
+
+func TestStatuslineShowsThePlanAndHandsItOn(t *testing.T) {
+	printed := capture(t)
+	var posted []string
+	input := `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus"},"context_window":{"used_percentage":12.4},
+		"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1},"seven_day":{"used_percentage":41,"resets_at":2}}}`
+	statusline(strings.NewReader(input), func(in hlidskjalf.StatusInput) {
+		posted = append(posted, in.SessionID+" "+in.Model.ID)
+	})
+	if got := strings.TrimSpace(printed.String()); got != "Opus · ctx 12% · 5h 24% · 7d 41%" {
+		t.Fatalf("%q", got)
+	}
+	if len(posted) != 1 || posted[0] != "s1 claude-opus-5-5" {
+		t.Fatal(posted)
+	}
+	printed.Reset()
+	posted = nil
+	statusline(strings.NewReader(`{"model":{"display_name":"Sonnet"}}`), func(hlidskjalf.StatusInput) { posted = append(posted, "x") })
+	if strings.TrimSpace(printed.String()) != "Sonnet" || len(posted) != 0 {
+		t.Fatalf("%q %v", printed.String(), posted)
+	}
+}
+
+func TestClaudeReadsHlidskjalf(t *testing.T) {
+	printed := capture(t)
+	fake(t, "hlidskjalf", map[string]any{"GET /v1/usage": map[string]any{
+		"total":     map[string]any{"key": "total", "calls": 3, "input": 10, "output": 1500, "cacheRead": 900, "cacheWrite": 90},
+		"byDay":     []any{map[string]any{"key": "2026-11-20", "calls": 3, "output": 1500}},
+		"byModel":   []any{map[string]any{"key": "claude-opus-5-5", "calls": 3, "output": 1500}},
+		"byProject": []any{},
+		"byCaller":  []any{map[string]any{"key": "you", "calls": 3}},
+		"byGoal":    []any{map[string]any{"key": ""}},
+		"plan":      map[string]any{"known": true, "fiveHour": map[string]any{"usedPercent": 64, "resetsAt": fixedNow.Add(90 * time.Minute).Unix()}},
+	}}, nil)
+	if code := claudeCommand(nil); code != 0 {
+		t.Fatal(code)
+	}
+	text := printed.String()
+	for _, want := range []string{"total", "1.0k in (90% cached)", "1.5k out", "plan 5-hour   64% used, resets in 1h30m", "claude-opus-5-5"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("no %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "By goal") {
+		t.Fatalf("no goals, no goal section:\n%s", text)
 	}
 }

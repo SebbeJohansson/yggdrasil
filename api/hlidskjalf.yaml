@@ -1,0 +1,357 @@
+openapi: 3.1.0
+info:
+  title: Hliðskjálf
+  version: "1"
+  description: |
+    Odin's high seat: it sees all of your Claude Code use. Hliðskjálf reads
+    every Claude Code transcript on the machine (sessions, prompts, each
+    API call's tokens, each tool call, subagents included) and keeps them,
+    so they outlive Claude Code's own cleanup. The status line hands it the
+    plan's limits. Any program that serves this contract and passes
+    `ygg check hlidskjalf <url>` can replace the built-in one
+    (docs/replacing-a-part.md).
+
+    A trace is one prompt you typed and everything it led to: the API
+    calls (spans of kind `call`, whose parent is the prompt) and the tool
+    calls (kind `tool`, whose parent is the call that asked for them).
+    A span from a subagent names its `agent`.
+
+    Rules a replacement must keep:
+    - Prompts, tool inputs and errors stay on the machine: nothing here is
+      sent anywhere, and the database is readable by you alone.
+    - A session nobody claims is yours (`caller` "you"). Sindri claims its
+      agents' sessions ("agent", with the goal) and its one-shot answers
+      (the part that asked, and the feature) through POST /v1/attribute.
+    - Tokens are counted once per API call, though a transcript repeats a
+      call once per content block.
+    - When the most used window of the plan is at `HLIDSKJALF_ALERT_AT`
+      percent (80) or more, `claude-usage` (warning) is raised on Gjallar;
+      it is resolved when no window is.
+servers:
+  - url: http://127.0.0.1:8784
+security:
+  - bearer: []
+paths:
+  /health:
+    get:
+      summary: "Alive, and when each loop last ran: ingest (every HLIDSKJALF_EVERY, 1m) and plan (every minute)."
+      security: []
+      responses:
+        "200":
+          description: Alive.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /openapi.yaml:
+    get:
+      summary: This contract.
+      security: []
+      responses:
+        "200":
+          description: The spec.
+          content:
+            application/yaml: {}
+  /v1/usage:
+    get:
+      summary: Tokens from `since` on (default 7 days), totalled by day (in TIME_ZONE), model, project, caller and goal, with the plan's last known shares.
+      parameters:
+        - { $ref: "#/components/parameters/Since" }
+      responses:
+        "200":
+          description: The totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [since, total, byDay, byModel, byProject, byCaller, byGoal, plan]
+                properties:
+                  since: { type: integer, description: Milliseconds. }
+                  total: { $ref: "#/components/schemas/Totals" }
+                  byDay: { type: array, items: { $ref: "#/components/schemas/Totals" } }
+                  byModel: { type: array, items: { $ref: "#/components/schemas/Totals" } }
+                  byProject: { type: array, items: { $ref: "#/components/schemas/Totals" }, description: The session's folder. }
+                  byCaller: { type: array, items: { $ref: "#/components/schemas/Totals" }, description: '"you", "agent" (Sindri''s agents), or the part that asked Sindri for an answer, with ":feature" when it said.' }
+                  byGoal: { type: array, items: { $ref: "#/components/schemas/Totals" }, description: 'key is the goal id; "" is work with no goal.' }
+                  plan: { $ref: "#/components/schemas/Plan" }
+        "400": { $ref: "#/components/responses/Bad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/tools:
+    get:
+      summary: Each tool's calls from `since` on (default 7 days), the most used first.
+      parameters:
+        - { $ref: "#/components/parameters/Since" }
+      responses:
+        "200":
+          description: The tools.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [since, tools]
+                properties:
+                  since: { type: integer }
+                  tools:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, calls, errors, avgMs, maxMs, resultBytes]
+                      properties:
+                        name: { type: string }
+                        calls: { type: integer }
+                        errors: { type: integer }
+                        avgMs: { type: integer, description: From the call to its result, waiting for your approval included. }
+                        maxMs: { type: integer }
+                        resultBytes: { type: integer }
+        "400": { $ref: "#/components/responses/Bad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/traces:
+    get:
+      summary: The prompts from `since` on (default 1 day), the latest first, each with its totals and its text clipped to 200 characters.
+      parameters:
+        - { $ref: "#/components/parameters/Since" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+      responses:
+        "200":
+          description: The traces.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [since, traces]
+                properties:
+                  since: { type: integer }
+                  traces: { type: array, items: { $ref: "#/components/schemas/Trace" } }
+        "400": { $ref: "#/components/responses/Bad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/traces/{prompt}:
+    get:
+      summary: One prompt, its whole text, and every span, the earliest first.
+      parameters:
+        - name: prompt
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The trace.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Trace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/plan:
+    get:
+      summary: The plan's last known shares. A window that has reset since is left out.
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Plan" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      summary: What Claude Code gave its status line (`ygg statusline` posts it). Stored when the shares changed; other fields are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                session_id: { type: string }
+                model: { type: object, properties: { id: { type: string } } }
+                rate_limits:
+                  type: object
+                  properties:
+                    five_hour: { $ref: "#/components/schemas/StatusWindow" }
+                    seven_day: { $ref: "#/components/schemas/StatusWindow" }
+                    spend_limit: { $ref: "#/components/schemas/StatusWindow" }
+      responses:
+        "200":
+          description: Taken.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stored]
+                properties:
+                  stored: { type: boolean, description: false when nothing changed or no limit was given. }
+        "400": { $ref: "#/components/responses/Bad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/ingest:
+    post:
+      summary: Read what is new in the transcripts now, instead of at the next run. The Stop, SubagentStop and SessionEnd hooks call it (`ygg ingest`).
+      responses:
+        "202":
+          description: Started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [started]
+                properties:
+                  started: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/attribute:
+    post:
+      summary: Say who asked for a Claude Code session's calls. A later one for the same session replaces it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session]
+              properties:
+                session: { type: string, description: The Claude Code session id. }
+                caller: { type: string, description: '"agent" for Sindri''s agents, or the part that asked; the caller''s token name when empty.' }
+                feature: { type: string }
+                agent: { type: string, description: Sindri's agent id. }
+                goalId: { type: integer }
+      responses:
+        "200":
+          description: Kept.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+        "400": { $ref: "#/components/responses/Bad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    Since:
+      name: since
+      in: query
+      description: A date (2026-11-01, in TIME_ZONE), an RFC 3339 time or milliseconds.
+      schema: { type: string }
+  responses:
+    Bad:
+      description: A bad request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: No token, or a wrong one.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: No such thing.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Health:
+      type: object
+      required: [ok, part, version, startedAt, loops]
+      properties:
+        ok: { type: boolean }
+        part: { type: string }
+        version: { type: string }
+        startedAt: { type: string, format: date-time }
+        work: { type: boolean, description: "Set on a machine that holds work data (YGG_WORK=on): a widget elsewhere refuses to add it as a node." }
+        loops:
+          type: object
+          description: Each loop the part runs on a timer. Ratatoskr counts a loop as stalled when it has not run within three intervals and a minute.
+          additionalProperties:
+            type: object
+            required: [everySeconds]
+            properties:
+              everySeconds: { type: integer }
+              lastRunAt: { type: string, format: date-time }
+              lastError: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    Totals:
+      type: object
+      required: [key, calls, input, output, cacheRead, cacheWrite, thinking]
+      properties:
+        key: { type: string }
+        calls: { type: integer, description: API calls. }
+        input: { type: integer, description: Input tokens not read from or written to the cache. }
+        output: { type: integer }
+        cacheRead: { type: integer }
+        cacheWrite: { type: integer, description: 5-minute and 1-hour cache writes. }
+        thinking: { type: integer, description: Of the output, the thinking. }
+    Window:
+      type: object
+      required: [usedPercent]
+      properties:
+        usedPercent: { type: number }
+        resetsAt: { type: integer, description: Unix seconds. }
+        usedUsd: { type: number }
+        limitUsd: { type: number }
+        period: { type: string }
+    Plan:
+      type: object
+      required: [known]
+      properties:
+        known: { type: boolean, description: false until a status line has posted a limit, or once every window has reset. }
+        at: { type: integer, description: When the shares were last seen to change, in milliseconds. }
+        model: { type: string }
+        fiveHour: { $ref: "#/components/schemas/Window" }
+        sevenDay: { $ref: "#/components/schemas/Window" }
+        spend: { $ref: "#/components/schemas/Window" }
+    StatusWindow:
+      type: object
+      properties:
+        used_percentage: { type: number }
+        resets_at: { type: integer }
+        used_usd: { type: number }
+        limit_usd: { type: number }
+        period: { type: string }
+    Trace:
+      type: object
+      required: [prompt, session, at, endAt, text, caller, calls, tools, toolErrors, subagents, input, output, cacheRead, cacheWrite]
+      properties:
+        prompt: { type: string }
+        session: { type: string }
+        title: { type: string }
+        project: { type: string }
+        at: { type: integer }
+        endAt: { type: integer, description: The last call or tool result. }
+        text: { type: string }
+        caller: { type: string }
+        calls: { type: integer }
+        tools: { type: integer }
+        toolErrors: { type: integer }
+        subagents: { type: integer }
+        input: { type: integer }
+        output: { type: integer }
+        cacheRead: { type: integer }
+        cacheWrite: { type: integer }
+        spans:
+          type: array
+          description: Only for GET /v1/traces/{prompt}.
+          items:
+            type: object
+            required: [kind, id, parent, at]
+            properties:
+              kind: { type: string, enum: [call, tool] }
+              id: { type: string }
+              parent: { type: string }
+              agent: { type: string }
+              at: { type: integer }
+              endAt: { type: integer }
+              durationMs: { type: integer }
+              model: { type: string }
+              input: { type: integer }
+              output: { type: integer }
+              cacheRead: { type: integer }
+              cacheWrite: { type: integer }
+              thinking: { type: integer }
+              stopReason: { type: string }
+              name: { type: string, description: The tool. }
+              toolInput: { type: string, description: The tool's input as JSON, clipped to 20000 characters. }
+              error: { type: boolean }
+              errorText: { type: string }

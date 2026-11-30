@@ -70,6 +70,7 @@ hold it to its spec: the same routes, and every answer in the spec's shape.
 | Loki: tests the watchers | 8780 | container | `loki.json`: settings, strikes; `loki-strikes.jsonl`: every ended strike | built |
 | Heimdall: the security watchman | 8781 | host unit (the host's sockets, your repos, the real file modes) | `heimdall.json`: settings, findings | built |
 | Sága: syncs with your other devices through Mímir | 8782 | host unit (reaches Mímir at its public HTTPS URL) | `saga.db`: outbox, read mark, mirrors | alerts built |
+| Hliðskjálf: Claude usage, traces and plan limits | 8784 | host unit (reads `~/.claude/projects`) | `hlidskjalf.db`: sessions, prompts, calls, tools, plan shares | built |
 
 ## Tokens
 

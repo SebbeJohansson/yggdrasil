@@ -1,11 +1,16 @@
 package sindri
 
 import (
+	"encoding/json"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"yggdrasil/internal/call"
 )
 
 func TestUsageTotalsAndWindow(t *testing.T) {
@@ -123,5 +128,41 @@ func TestGoalOfSession(t *testing.T) {
 		if got := goalOfSession(session); got != want {
 			t.Errorf("%q: %d, want %d", session, got, want)
 		}
+	}
+}
+
+func TestTheLedgerTellsHlidskjalfWhoAskedForASession(t *testing.T) {
+	got := make(chan map[string]any, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		body["path"] = r.URL.Path
+		got <- body
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	u := &Usage{Store: store, Hlidskjalf: call.New("hlidskjalf", server.URL, "token", time.Second)}
+	u.Record(UsageEntry{Source: "agent", Agent: "a1", GoalID: 7, TokensIn: 10, ClaudeSession: "s-agent"})
+	first := <-got
+	if first["path"] != "/v1/attribute" || first["session"] != "s-agent" || first["caller"] != "agent" || first["goalId"] != float64(7) {
+		t.Fatal(first)
+	}
+	u.Record(UsageEntry{Source: "complete", Caller: "norn", Feature: "judge", TokensIn: 10, ClaudeSession: "s-norn"})
+	if second := <-got; second["caller"] != "norn" || second["feature"] != "judge" {
+		t.Fatal(second)
+	}
+	u.Record(UsageEntry{Source: "complete", Caller: "norn", TokensIn: 10})
+	select {
+	case extra := <-got:
+		t.Fatalf("no session, nothing to tell: %v", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if claudeSession([]byte(`{"type":"result","session_id":"abc"}`)) != "abc" {
+		t.Fatal("session id")
 	}
 }

@@ -671,6 +671,7 @@ func (m *Manager) onEventLocked(a *Agent, process *live, event map[string]any, c
 				e.Model = cmp.Or(a.Model, "default")
 			}
 			e.Source, e.Agent, e.Session, e.CostUSD = "agent", a.ID, a.Session, max(0, a.CostUSD-costBefore)
+			e.ClaudeSession, _ = event["session_id"].(string)
 			m.OnUsage(e)
 		}
 		if a.LoginExpired && event["type"] == "result" {

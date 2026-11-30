@@ -2,7 +2,7 @@
 
 Each fits the rules in [architecture.md](architecture.md): one job, its own
 API and spec in `api/`, talks to the others over HTTP only, and tells you
-through Gjallar and Hermóðr. 2 and 3 are built; the rest are not. The order
+through Gjallar and Hermóðr. 2, 3 and 9 are built; the rest are not. The order
 to build them in is at the end.
 
 ## 1. Backups of every part's state
@@ -65,6 +65,63 @@ low-priority agents until it clears. `ygg usage` prints the same in plain
 lines next to `ygg agents`.
 
 **Size:** about 25 minutes of agent time.
+
+## 9. Claude usage, traces and plan limits in one part (built)
+
+**Done:** Hliðskjálf (`hlidskjalf/`, `api/hlidskjalf.yaml`), `ygg statusline`,
+`ygg ingest`, `ygg claude`, `ygg traces`, `ygg tools`, and Sindri
+sending each agent's and each `/v1/complete` call's session to
+`POST /v1/attribute`. **Left:** the dashboard reading Hliðskjálf, and
+OpenTelemetry traces. Sindri's ledger stays: it also counts Copilot and
+paired devices, and reads the limits itself every 30 minutes.
+Nothing needs migrating: the transcripts still on disk are read from the
+start, so `sindri.db`'s ledger and `~/.claude-usage` add nothing.
+
+**Gap:** Sindri's ledger (3) only sees Sindri's own agents and
+`/v1/complete`, and only tokens in and out. Your own Claude Code sessions,
+cache reads and writes, thinking tokens and every tool call go unrecorded,
+so `ygg usage` can't say what used the plan or which tools fail or run
+slow. The `claude-usage` alert guesses the window from
+`SINDRI_USAGE_BUDGET`, while Claude Code already knows the real share: its
+status line gets `rate_limits.five_hour` and `rate_limits.seven_day`
+(`used_percentage`, `resets_at`) on Pro and Max plans.
+
+**Shape:** a host part, **Hliðskjálf** (port 8784), that reads
+`~/.claude/projects` and keeps `hlidskjalf.db`. A loop reads every
+transcript, subagents included, from the byte it stopped at, and writes:
+
+- sessions: project, folder, branch, version, title, first and last turn;
+- prompts: one per user prompt, the root of a trace;
+- API calls: one per message id (a turn's blocks repeat it), with the model,
+  input, output, cache read, cache write 5m and 1h, thinking tokens, web
+  searches and fetches, and the prompt and subagent it belongs to;
+- tool calls: name, input, start, end, duration, error and result size,
+  matched by `tool_use_id`;
+- plan usage: the 5-hour, 7-day and spend-limit shares, stored when they
+  change.
+
+The status line is `ygg statusline`: it prints the model, context
+and plan shares, and posts the `rate_limits` it was given to
+`POST /v1/plan`. A `Stop` and `SessionEnd` hook, `ygg ingest`, calls `POST /v1/ingest` so
+the loop doesn't wait. Later, the same part can take Claude Code's
+OpenTelemetry traces (beta, OTLP over `http/json` at `/v1/traces`) for time
+to first token and hook spans the transcripts don't have.
+
+Routes: `GET /v1/usage?since=` (by day, model, project and caller, the
+cache share, the real window), `GET /v1/traces/{prompt}` (the prompt's API
+and tool calls as a tree), `GET /v1/tools?since=` (calls, errors, average
+and slowest per tool), `GET /v1/plan` (the last shares and when they
+reset). Sindri keeps who asked: it posts each agent's session id with its
+goal, and each `/v1/complete` with its caller and feature, to
+`POST /v1/attribute`, and its ledger is dropped once Hliðskjálf holds it.
+`claude-usage` moves here and is raised at 80% of the real 5-hour or 7-day
+share, so `SINDRI_USAGE_BUDGET` goes. `ygg claude`, `ygg traces` and
+`ygg tools` read it. Prompts and tool inputs stay on the
+machine: Sága doesn't sync them, and the database is mode 600.
+
+**Size:** about 50 minutes of agent time: 25 for the part and its spec, 15
+for the status line, hook and `ygg` commands, 10 for moving Sindri's
+ledger over.
 
 # Security hardening
 

@@ -124,6 +124,7 @@ func (m *Manager) Complete(ctx context.Context, req CompleteRequest) (CompleteAn
 		if e.Model == "" {
 			e.Model = model
 		}
+		e.ClaudeSession = claudeSession(stdout.Bytes())
 		used = []UsageEntry{e}
 		text, err = claudeResult(stdout.Bytes())
 		if expired := (*loginExpiredError)(nil); errors.As(err, &expired) {

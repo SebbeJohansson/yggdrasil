@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"yggdrasil/internal/alert"
+	"yggdrasil/internal/call"
 	"yggdrasil/internal/part"
 )
 
@@ -93,6 +94,9 @@ type UsageEntry struct {
 	// CostUSD is Claude's API-equivalent cost; Credits is Copilot's AI credits.
 	CostUSD float64 `json:"costUsd,omitempty"`
 	Credits float64 `json:"credits,omitempty"`
+	// ClaudeSession is the Claude Code session the turn or call ran in, for
+	// Hliðskjálf, which reads the session's transcript.
+	ClaudeSession string `json:"-"`
 }
 
 // UsageTotal is a sum over some entries.
@@ -184,6 +188,9 @@ type Usage struct {
 	Limits *ClaudeLimitsReader
 	Logf   func(string, ...any)
 	raised bool
+	// Hlidskjalf is told who asked for each Claude Code session; nil or not
+	// set up is off.
+	Hlidskjalf *call.Part
 }
 
 // migrateUsage adds the columns and indexes made since the table was.
@@ -223,6 +230,7 @@ func (u *Usage) Record(e UsageEntry) {
 		u.logf("usage: %v", err)
 		return
 	}
+	u.attribute(e)
 	if e.Engine == "claude" {
 		u.check()
 	}
@@ -235,6 +243,29 @@ func goalOfSession(session string) int64 {
 		return 0
 	}
 	return id
+}
+
+// attribute tells Hliðskjálf who asked for the session: "agent" with the
+// goal for an agent's turn, the part and feature for a one-shot answer.
+func (u *Usage) attribute(e UsageEntry) {
+	if e.ClaudeSession == "" || !u.Hlidskjalf.On() {
+		return
+	}
+	caller := e.Caller
+	if e.Source == "agent" {
+		caller = "agent"
+	}
+	body := map[string]any{"session": e.ClaudeSession, "caller": caller, "feature": e.Feature, "agent": e.Agent}
+	if e.GoalID != 0 {
+		body["goalId"] = e.GoalID
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := u.Hlidskjalf.Do(ctx, http.MethodPost, "/v1/attribute", body, nil); err != nil {
+			u.logf("usage: telling Hliðskjálf: %v", err)
+		}
+	}()
 }
 
 func (u *Usage) logf(format string, args ...any) {
@@ -417,6 +448,15 @@ func claudeUsage(raw json.RawMessage) UsageEntry {
 	}
 	_ = json.Unmarshal(raw, &u)
 	return UsageEntry{Engine: "claude", TokensIn: u.In + u.CacheRead + u.CacheMake, CacheRead: u.CacheRead, CacheWrite: u.CacheMake, TokensOut: u.Out}
+}
+
+// claudeSession reads the session id out of `claude -p --output-format json`.
+func claudeSession(out []byte) string {
+	var raw struct {
+		Session string `json:"session_id"`
+	}
+	_ = json.Unmarshal(bytes.TrimSpace(out), &raw)
+	return raw.Session
 }
 
 // agentUsage reads a Claude result event's usage.

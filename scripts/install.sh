@@ -121,11 +121,11 @@ gjallar_token() {
 	part_token gjallar "$1"
 }
 if full; then
-	senders="munin vedrfolnir ratatoskr norn sindri huginn dellingr hermodr loki heimdall"
+	senders="munin vedrfolnir ratatoskr norn sindri huginn dellingr hermodr loki heimdall hlidskjalf"
 	# The phone's alerts come in through Sága, which a work machine never runs.
 	[ -n "$work" ] || senders="$senders phone"
 else
-	senders="ratatoskr sindri dellingr heimdall"
+	senders="ratatoskr sindri dellingr heimdall hlidskjalf"
 fi
 for part in $senders; do
 	gjallar_token "$part" >/dev/null
@@ -307,6 +307,21 @@ HEIMDALL_REPOS=
 YGG_CORS_ORIGINS=$origins
 EOF
 
+# Hliðskjálf sees all of your Claude Code use: it reads every transcript
+# under ~/.claude/projects (so it runs on the host) and keeps the plan's
+# limits that `ygg statusline` hands it. It raises claude-usage at Gjallar
+# when a window of the plan passes HLIDSKJALF_ALERT_AT percent. Sindri tells
+# it which sessions are its agents'. Restart Sindri after its token is added.
+write hlidskjalf.env <<EOF
+HLIDSKJALF_TOKENS=owner=$owner
+GJALLAR_TOKEN=$(gjallar_token hlidskjalf)
+TIME_ZONE=Europe/Stockholm
+# The share of a plan window, in percent, that raises claude-usage (0 is off).
+HLIDSKJALF_ALERT_AT=80
+YGG_CORS_ORIGINS=$origins
+EOF
+ensure sindri.env HLIDSKJALF_TOKEN "$(part_token hlidskjalf sindri)"
+
 # Loki tests the watchers by tricking a part for a few minutes, through each
 # part's trick switch, which answers only with LOKI=on (parts.env, dev mode).
 # It reads Ratatoskr's status, Gjallar's alerts and Hermóðr's channels, and
@@ -315,7 +330,7 @@ EOF
 if full; then
 loki_env="LOKI_TOKENS=owner=$owner
 GJALLAR_TOKEN=$(gjallar_token loki)"
-for part in norn sindri vedrfolnir ratatoskr munin huginn dellingr hermodr heimdall; do
+for part in norn sindri vedrfolnir ratatoskr munin huginn dellingr hermodr heimdall hlidskjalf; do
 	loki_env="$loki_env
 $(echo "$part" | tr a-z A-Z)_TOKEN=$(part_token "$part" loki)"
 done
@@ -325,6 +340,7 @@ TIME_ZONE=Europe/Stockholm
 YGG_CORS_ORIGINS=$origins
 EOF
 ensure loki.env HEIMDALL_TOKEN "$(part_token heimdall loki)"
+ensure loki.env HLIDSKJALF_TOKEN "$(part_token hlidskjalf loki)"
 
 # Ratatoskr's gossip in Huginn reads Loki's strikes and Dellingr's runs, with
 # tokens of its own there (README, Huginn). Restart Loki and Dellingr after.
@@ -359,13 +375,13 @@ fi
 
 # The parts Ratatoskr watches: the ones this profile runs.
 if full; then
-	watch=norn,sindri,vedrfolnir,gjallar,munin,huginn,dellingr,hermodr,loki,heimdall
+	watch=norn,sindri,vedrfolnir,gjallar,munin,huginn,dellingr,hermodr,loki,heimdall,hlidskjalf
 	# Without Loki (YGG_LOKI=off in .env, below), nothing to watch there.
 	if grep -q '^YGG_LOKI=off$' .env 2>/dev/null; then
-		watch=norn,sindri,vedrfolnir,gjallar,munin,huginn,dellingr,hermodr,heimdall
+		watch=norn,sindri,vedrfolnir,gjallar,munin,huginn,dellingr,hermodr,heimdall,hlidskjalf
 	fi
 else
-	watch=sindri,gjallar,dellingr,heimdall
+	watch=sindri,gjallar,dellingr,heimdall,hlidskjalf
 fi
 
 write parts.env <<EOF
@@ -385,6 +401,7 @@ write parts.env <<EOF
 #YGG_LOKI_URL=http://127.0.0.1:8780
 #YGG_HEIMDALL_URL=http://127.0.0.1:8781
 #YGG_SAGA_URL=http://127.0.0.1:8782
+#YGG_HLIDSKJALF_URL=http://127.0.0.1:8784
 
 # Your working day, Monday to Friday: Ratatoskr's rhythm and Norn's gap read it.
 #WORK_HOURS=09:00-17:00
@@ -408,6 +425,9 @@ if full && ! grep -q '^YGG_LOKI=off$' .env 2>/dev/null && ! grep -q '^RATATOSKR_
 fi
 if full && ! grep -q '^RATATOSKR_WATCH=.*heimdall' "$config/parts.env"; then
 	echo "  Note: add heimdall to RATATOSKR_WATCH in $config/parts.env"
+fi
+if ! grep -q '^RATATOSKR_WATCH=.*hlidskjalf' "$config/parts.env"; then
+	echo "  Note: add hlidskjalf to RATATOSKR_WATCH in $config/parts.env"
 fi
 if full && [ -z "$work" ] && ! grep -q '^RATATOSKR_WATCH=.*saga' "$config/parts.env"; then
 	echo "  Note: once Sága is set up (MIMIR_URL in saga.env), add saga to RATATOSKR_WATCH in $config/parts.env"
@@ -433,10 +453,10 @@ for unit in deploy/systemd/*.service; do
 	install -m 0644 "$unit" "$HOME/.config/systemd/user/"
 done
 if full; then
-	units="ygg-vedrfolnir.service ygg-ratatoskr.service ygg-sindri.service ygg-heimdall.service ygg-saga.service"
+	units="ygg-vedrfolnir.service ygg-ratatoskr.service ygg-sindri.service ygg-heimdall.service ygg-hlidskjalf.service ygg-saga.service"
 	# Sága shares this machine's sessions with Mímir: never from a work machine.
 	if [ -n "$work" ]; then
-		units="ygg-vedrfolnir.service ygg-ratatoskr.service ygg-sindri.service ygg-heimdall.service"
+		units="ygg-vedrfolnir.service ygg-ratatoskr.service ygg-sindri.service ygg-heimdall.service ygg-hlidskjalf.service"
 		systemctl --user disable --now ygg-saga.service 2>/dev/null || true
 	fi
 	containers=norn,gjallar,munin,huginn,dellingr,hermodr,loki,languagetool,embeddings
@@ -446,7 +466,7 @@ if full; then
 		containers=norn,gjallar,munin,huginn,dellingr,hermodr,loki,embeddings
 	fi
 else
-	units="ygg-ratatoskr.service ygg-sindri.service ygg-heimdall.service"
+	units="ygg-ratatoskr.service ygg-sindri.service ygg-heimdall.service ygg-hlidskjalf.service"
 	containers=gjallar,dellingr
 fi
 systemctl --user daemon-reload

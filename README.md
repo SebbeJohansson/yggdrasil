@@ -18,6 +18,7 @@ Why one process per part: [docs/architecture.md](docs/architecture.md).
 | **Loki** | tests the watchers: finds blind spots, and tricks a part for a few minutes to see who notices | 8780 | container |
 | **Heimdall** | the security watchman: vulnerable packages, ports open beyond loopback, keys in commits, loose token files | 8781 | host unit |
 | **Sága** | keeps the story the same on every device: syncs alerts with your phone through Mímir | 8782 | host unit |
+| **Hliðskjálf** | sees all of your Claude Code use: tokens, traces, tool calls and the plan's limits | 8784 | host unit |
 
 None of the watching parts fixes anything. Huginn only tells you things;
 Dellingr acts only as far as you set a job up to. Everything listens on 127.0.0.1 only.
@@ -52,6 +53,9 @@ ygg gossip [n]         # the last n exchanges of the parts' gossip (default 3)
 ygg findings [--all]   # Heimdall's open findings with their fixes, the small ones with --all
 ygg agents             # Sindri's agents that are not done, and the Claude Code sessions running
 ygg usage              # Claude and Copilot usage by day, goal, caller, engine and model, Claude's window share and Copilot's credits this month [--since 2026-11-01] [--goal 12] [--session s]
+ygg claude             # all of your Claude Code use from Hliðskjálf: by day, model, project, caller and goal, and the plan's limits [--since 2026-11-01]
+ygg traces [prompt]    # your latest prompts and what each led to, or one prompt's calls and tools in full
+ygg tools              # each tool's calls, failures and time [--since 2026-11-01]
 ygg strikes            # Loki's last strikes and who noticed
 ygg strike norn [loop] [--loop calendar] [--minutes 3] [--yes]   # have Loki trick a part
 ```
@@ -1118,7 +1122,7 @@ checks and keeps what they find.
 | Check | What it looks at | Severity |
 | --- | --- | --- |
 | `deps` | each repo's `go.mod`, `yarn.lock`, `package-lock.json` (or exact versions in a `package.json` with no lockfile), up to three folders down, asked of [osv.dev](https://osv.dev) | the advisory's own (GitHub's critical and high are high), medium when it has none |
-| `listening` | every TCP listener in `/proc/net/tcp` and `tcp6` not on 127.0.0.1 or ::1, with its process when Heimdall may see it | Yggdrasil's own ports (8771-8781, and Loki's proxies at port + 100) high; every address (0.0.0.0, ::) medium; one address low |
+| `listening` | every TCP listener in `/proc/net/tcp` and `tcp6` not on 127.0.0.1 or ::1, with its process when Heimdall may see it | Yggdrasil's own ports (8771-8784, and Loki's proxies at port + 100) high; every address (0.0.0.0, ::) medium; one address low |
 | `secrets` | the lines added by each repo's commits since the last run (the first: the last 200), on every branch and tag: GitHub, Slack, OpenAI, Anthropic and AWS keys, private key blocks, and high-entropy values set to a `*TOKEN`, `*KEY` or `*SECRET`; and untracked files named like `.env` that `.gitignore` doesn't cover | a key in a commit high, an unignored `.env` medium |
 | `files` | `~/.config/yggdrasil`, each repo's `.env` files and `HEIMDALL_FILES`: readable by the group or others, or a token file unchanged for longer than `tokenAgeDays` | others high, the group medium, old low |
 | `scopes` | the access Norn's Microsoft and Google sign-ins hold for a feature the widget hides both at home and away | low |
@@ -1158,6 +1162,63 @@ repos with their real history and git, and the real modes of the files in
 | `HEIMDALL_OSV_URL` | `https://api.osv.dev` | osv.dev's API |
 | `GJALLAR_TOKEN`, `NORN_TOKEN`, `SINDRI_TOKEN` | | Heimdall's token at each (`scripts/install.sh` gives them); without `NORN_TOKEN` the scopes check is skipped |
 | `TIME_ZONE` | `Europe/Stockholm` | for the nightly run |
+
+### Hliðskjálf
+
+Odin's high seat, on 8784: it sees all of your Claude Code use on the
+machine, not only Sindri's agents. Every minute, and when a Claude Code hook
+asks, it reads what is new in each transcript under `~/.claude/projects`
+(subagents included) and keeps it in `hlidskjalf.db`: each session, each
+prompt you typed, each API call's tokens (input, output, cache read, cache
+write, thinking, web searches) and each tool call with its input, how long
+it took and whether it failed. A transcript Claude Code cleans up after 30
+days stays here.
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `GET /v1/usage` | anyone | `?since=` (7 days) → totals by day, model, project, caller (`you`, `agent`, or the part that asked Sindri, `:feature`) and goal, with the plan's last shares |
+| `GET /v1/tools` | anyone | `?since=` (7 days) → each tool's calls, failures, average and slowest time |
+| `GET /v1/traces` | anyone | `?since=` (1 day) `&limit=` (50) → your latest prompts, each with its calls, tools, failures and tokens |
+| `GET /v1/traces/{prompt}` | anyone | one prompt in full, with its spans: each API call, and each tool call under the call that asked for it |
+| `GET /v1/plan` | anyone | the plan's last known shares: 5-hour, 7-day and spend limit, with when each resets |
+| `POST /v1/plan` | anyone | what Claude Code gave its status line; stored when the shares changed |
+| `POST /v1/ingest` | anyone | `202`: read the transcripts now |
+| `POST /v1/attribute` | anyone | `{ session, caller?, feature?, agent?, goalId? }`: who asked for a Claude Code session (Sindri sends it) |
+
+The plan's shares come from Claude Code itself: its status line is given
+`rate_limits` on Pro and Max plans, and `ygg statusline` passes them on. When
+the most used window passes `HLIDSKJALF_ALERT_AT` percent, `claude-usage`
+(warning) is raised on Gjallar, and resolved when it falls again. Point
+Claude Code at it in `~/.claude/settings.json`:
+
+```json
+{
+  "statusLine": { "type": "command", "command": "ygg statusline" },
+  "hooks": {
+    "Stop":         [{ "hooks": [{ "type": "command", "command": "ygg ingest", "timeout": 5 }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "ygg ingest", "timeout": 5 }] }],
+    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "ygg ingest", "timeout": 5 }] }]
+  }
+}
+```
+
+`ygg statusline` prints `Opus · ctx 12% · 5h 24% · 7d 41%`; neither command
+ever fails, so Claude Code is never held up when Hliðskjálf is down. Prompts,
+tool inputs and errors never leave the machine, and the database is yours
+alone (mode 600). Sindri tells it which sessions are its agents' (`agent`,
+with the goal) and which are its one-shot answers (`norn:judge`); a session
+nobody claims is yours. It runs as a host unit, `ygg-hlidskjalf.service`,
+because the transcripts are in your home folder.
+
+| Setting (`hlidskjalf.env`) | Default | What it does |
+| --- | --- | --- |
+| `HLIDSKJALF_TOKENS` | | `owner=…,sindri=…` |
+| `HLIDSKJALF_DB` | `~/.local/state/yggdrasil/hlidskjalf.db` | the database |
+| `HLIDSKJALF_EVERY` | `1m` | how often the transcripts are read; the hooks also ask |
+| `HLIDSKJALF_ALERT_AT` | `80` | the share of a plan window, in percent, that raises `claude-usage`; `0` is off |
+| `CLAUDE_PROJECTS` | `~/.claude/projects` | Claude Code's transcripts |
+| `GJALLAR_TOKEN` | | Hliðskjálf's token at Gjallar |
+| `TIME_ZONE` | `Europe/Stockholm` | for the days |
 
 ### Sindri: the night shift and self-repair
 
