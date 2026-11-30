@@ -573,6 +573,11 @@ func (w *Work) startPart(ctx context.Context, of *Task, part ProjectTask) Handed
 	}
 	request := CodeRequest{Session: of.Session, Prompt: fmt.Sprintf("%s\n\nThe %s part's agent says this part needs: %s", of.Goal, from, part.Task),
 		Name: ShortTask(of.Goal, 50), Projects: []string{part.Project}, Communication: communication, Mode: mode, Goal: of.Goal}
+	if of.GoalID != nil {
+		if goal, _ := w.Store.Goal(*of.GoalID); goal != nil {
+			request.Model = w.goalModel(goal, PhaseCode)
+		}
+	}
 	handed := w.Code(request, &joining{slug: strings.TrimPrefix(*of.Branch, "agent/"), projects: projects})
 	handed.partOf, handed.goalID = group, of.GoalID
 	w.record(of.Session, of.Goal, &handed)

@@ -125,17 +125,9 @@ func cmpModel(name string) string {
 	return name
 }
 
-// checkModel is the model a goal's checking agent runs on: only a choice of
-// the goal's, never the fallback, which checks never had.
+// checkModel is the model a goal's checking agent runs on: the default phase.
 func (w *Work) checkModel(goal *Goal) string {
-	if goal == nil {
-		return ""
-	}
-	if r := ResolveModel(goal.Models, goal.AutoModel, PhaseDefault, ""); r.Rule != RuleFallback {
-		w.logf("model: goal %d check agent on %s, rule %s", goal.ID, r.Model, r.Rule)
-		return r.Model
-	}
-	return ""
+	return w.goalModel(goal, PhaseDefault)
 }
 
 // phaseAgents says which agent ran each phase, per repo, from the goal's
