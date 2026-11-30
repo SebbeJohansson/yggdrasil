@@ -375,6 +375,13 @@ const GoalReachPrompt = "Before you write code, decide which of the person's rep
 	"For each one the goal belongs in that is not already a part, write \"Needs a part in <repo>: <what to change>\" as your instructions describe, " +
 	"and say in your final message which repositories you checked and left out, and why."
 
+// FreshBranchNote tells an agent its merged branch was cut again from base,
+// so it commits there and makes no worktree or branch of its own.
+func FreshBranchNote(w *Worktree) string {
+	return fmt.Sprintf("(Sindri: your earlier work was merged and its worktree removed. You are now in a fresh worktree at %s on branch %s, cut from %s (%s), "+
+		"which holds that merged work. Commit the work for this message on this branch; make no other worktree or branch.)", w.Path, w.Branch, w.Base, w.BaseCommit)
+}
+
 // UnfinishedPrompt sends a goal part back for the pieces it left out, once.
 func UnfinishedPrompt(missing []string) string {
 	return "Your turn ended before the goal was done. These pieces of it are still missing:\n- " + strings.Join(missing, "\n- ") +

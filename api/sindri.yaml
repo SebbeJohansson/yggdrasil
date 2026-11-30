@@ -317,7 +317,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
   /v1/agents/{id}/prompt:
     post:
-      summary: A follow-up. A finished session resumes. With queue, a busy turn is waited out instead of refused. You only; another part gets a 403.
+      summary: A follow-up. A finished session resumes. A removed worktree is made again first; when its branch already merged, a fresh one is cut from the base and the goal opens again. With queue, a busy turn is waited out instead of refused. You only; another part gets a 403.
       parameters: [{ $ref: "#/components/parameters/ID" }]
       requestBody:
         required: true
@@ -1785,7 +1785,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
   /v1/goals/{id}/relook:
     post:
-      summary: Tell each part's newest agent to read the goal again. A removed worktree is made again first, on its branch; a part whose agent is gone starts again with a fresh agent.
+      summary: Tell each part's newest agent to read the goal again. A removed worktree is made again first, on its branch, or on a fresh one from the base when it merged; a part whose agent is gone starts again with a fresh agent.
       parameters: [{ $ref: "#/components/parameters/GoalID" }]
       responses:
         "200": { $ref: "#/components/responses/GoalStarted" }

@@ -994,27 +994,45 @@ func (w *Worktree) Remove(force bool) (string, error) {
 
 // Restore puts a removed worktree back at its path: on its branch when that
 // is still there, else on the branch made again from the base, so its agent
-// can carry on where it was.
-func (w *Worktree) Restore() error {
+// can carry on where it was. fresh: the branch was gone (merged and deleted),
+// so it starts again from base and holds none of the earlier work.
+func (w *Worktree) Restore() (fresh bool, err error) {
+	if w.Usable() {
+		return false, nil
+	}
 	if exists(w.Path) {
-		return nil
+		// What a removed worktree left behind (build output a dev server kept
+		// writing) is in the way of git, and git run there would act on a repo above it.
+		if rel, err := filepath.Rel(w.Path, w.Repo); err != nil || rel == "." || !strings.HasPrefix(rel, "..") {
+			return false, fmt.Errorf("%s holds the repo, so it is not cleared", w.Path)
+		}
+		if err := os.RemoveAll(w.Path); err != nil {
+			return false, err
+		}
 	}
 	_, _ = tryGit(w.Repo, "worktree", "prune")
 	if w.branchExists() {
 		if _, err := git(w.Repo, "worktree", "add", w.Path, w.Branch); err != nil {
-			return err
+			return false, err
 		}
 	} else {
 		if _, err := git(w.Repo, "worktree", "add", "-b", w.Branch, w.Path, w.Base); err != nil {
-			return err
+			return false, err
 		}
 		if commit, ok := tryGit(w.Repo, "rev-parse", "--short", w.Base); ok {
 			w.BaseCommit = commit
 		}
+		fresh = true
 	}
 	linkModules(w.Repo, w.Path)
 	linkSiblings(w.Repo, w.Path)
-	return nil
+	return fresh, nil
+}
+
+// Usable is whether the worktree's folder is still a git checkout. A removed
+// worktree's folder can come back without its .git, holding only build output.
+func (w *Worktree) Usable() bool {
+	return exists(filepath.Join(w.Path, ".git"))
 }
 
 // IsEmpty is whether the branch holds no work: no commit past its base and

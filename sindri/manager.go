@@ -790,6 +790,9 @@ func (m *Manager) touchLocked(a *Agent) {
 // Prompt sends a follow-up; a finished session resumes. With queue, a busy
 // turn is waited out instead of answered with a 409.
 func (m *Manager) Prompt(id, text string, images []string, queue bool) (*Agent, error) {
+	if m.worktreeGone(id) {
+		m.close(id) // a session kept open in the removed folder starts again in the new one
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, err := m.getLocked(id)
@@ -800,11 +803,20 @@ func (m *Manager) Prompt(id, text string, images []string, queue bool) (*Agent, 
 	if text == "" {
 		return nil, httpErr(400, "`text` must be a non-empty string")
 	}
-	if a.Worktree != nil && !exists(a.Cwd) {
-		if err := a.Worktree.Restore(); err != nil {
+	if a.Worktree != nil && !busy(a.Status) && !a.Worktree.Usable() {
+		a.Worktree.Retarget()
+		fresh, err := a.Worktree.Restore()
+		if err != nil {
 			return nil, httpErr(410, "its folder %s is gone and could not be made again: %v", a.Cwd, err)
 		}
-		a.addLog(LogEntry{At: m.ms(), Kind: "prompt", Text: "made its worktree again at " + a.Worktree.Path})
+		if fresh {
+			// New work on a new branch: the goal is open again until it merges.
+			a.MergedAt = 0
+			text = FreshBranchNote(a.Worktree) + "\n\n" + text
+			a.addLog(LogEntry{At: m.ms(), Kind: "prompt", Text: fmt.Sprintf("cut %s again from %s (%s) at %s, since the last of it merged", a.Worktree.Branch, a.Worktree.Base, a.Worktree.BaseCommit, a.Worktree.Path)})
+		} else {
+			a.addLog(LogEntry{At: m.ms(), Kind: "prompt", Text: "made its worktree again at " + a.Worktree.Path})
+		}
 	}
 	if a.Herdr != nil {
 		if busy(a.Status) && !queue {
@@ -1839,4 +1851,13 @@ func (m *Manager) EnginesOn() []string {
 		}
 	}
 	return on
+}
+
+// worktreeGone is whether an idle agent's worktree was removed, or left as a
+// folder without its .git, so its next prompt makes it again.
+func (m *Manager) worktreeGone(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.agents[id]
+	return a != nil && a.Worktree != nil && !busy(a.Status) && !a.Worktree.Usable()
 }
