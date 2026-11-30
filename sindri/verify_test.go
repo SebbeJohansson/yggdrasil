@@ -196,3 +196,75 @@ func TestMergingOnePartKeepsTheCheckOnTheRest(t *testing.T) {
 		t.Fatalf("a new commit on web still counts as checked")
 	}
 }
+
+// commitIn commits a new file in dir.
+func commitIn(t *testing.T, dir, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", name}, {"commit", "-qm", "Add " + name}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+}
+
+func TestAPartMergedPastTheCheckIsCheckedOnceMerged(t *testing.T) {
+	w, goal, agent, calls := checkedGoal(t, passing, false)
+	verifyTick(t, w)
+	verifyTick(t, w)
+	commitIn(t, must2(w.Agents.Get(agent)).Worktree.Path, "late.txt")
+	if _, err := w.Agents.Merge(agent); err != nil {
+		t.Fatal(err)
+	}
+	verifyTick(t, w)
+	if len(*calls) != 2 || !strings.Contains((*calls)[1].Prompt, "is merged") {
+		t.Fatalf("no check of the merged code: %d calls", len(*calls))
+	}
+	check := must2(w.Store.GoalCheck(goal.ID))
+	if !check.AfterMerge || check.State != CheckRunning || !exists(filepath.Join(check.Dir, "demo", "late.txt")) {
+		t.Fatalf("got %+v", check)
+	}
+	if view := must2(w.goalView(goal.ID)); view.State != "merged" || !strings.Contains(view.Next.Text, "merged code") {
+		t.Fatalf("got %s %+v", view.State, view.Next)
+	}
+	verifyTick(t, w)
+	if check := must2(w.Store.GoalCheck(goal.ID)); check.State != CheckPassed || exists(check.Dir) {
+		t.Fatalf("got %+v", check)
+	}
+	verifyTick(t, w)
+	if len(*calls) != 2 {
+		t.Fatalf("checked the merged code again")
+	}
+}
+
+func TestAMergedCheckThatFailsNeedsYou(t *testing.T) {
+	failing := "VERDICT\n" + `{"pass": false, "requirements": [{"text": "a work file", "met": false, "repo": "demo", "why": "gone"}]}`
+	w, goal, agent, _ := checkedGoal(t, failing, false)
+	_ = w.Store.SetSetting("verifyMergedBefore", []int64{}) // merged now, not before Sindri noted merges
+	if _, err := w.Agents.Merge(agent); err != nil {
+		t.Fatal(err)
+	}
+	verifyTick(t, w)
+	verifyTick(t, w)
+	view := must2(w.goalView(goal.ID))
+	if view.Check == nil || view.Check.State != CheckNeedsYou || view.Next.Action != "answer" || !strings.Contains(view.Next.Text, "a work file") {
+		t.Fatalf("got %s %+v %+v", view.State, view.Next, view.Check)
+	}
+}
+
+func TestAPartMergedAsCheckedIsNotCheckedAgain(t *testing.T) {
+	w, goal, agent, calls := checkedGoal(t, passing, false)
+	verifyTick(t, w)
+	verifyTick(t, w)
+	if _, err := w.Agents.Merge(agent); err != nil {
+		t.Fatal(err)
+	}
+	verifyTick(t, w)
+	verifyTick(t, w)
+	check := must2(w.Store.GoalCheck(goal.ID))
+	if len(*calls) != 1 || check.AfterMerge || len(check.Merged) != 1 || !check.Merged[0].Checked {
+		t.Fatalf("got %d calls, %+v", len(*calls), check)
+	}
+}

@@ -12,6 +12,11 @@ package sindri
 // the parts are done again a new fresh check runs. After MaxRounds failed
 // checks the goal needs you. A goal is "done", and ships, only once a check
 // passed on its branches as they are now; POST .../ship with force ships past it.
+//
+// A part merged past the check (merged anyway, or with commits the check never
+// saw, on GitHub as well as here) is noted. Once every part merged, one more
+// fresh check runs on the merged code of each repo; it changes nothing, and a
+// failure makes the goal need you.
 
 import (
 	"cmp"
@@ -60,6 +65,20 @@ type GoalCheck struct {
 	Note      string   `json:"note,omitempty"`
 	// Dir holds the check's worktrees while it runs.
 	Dir string `json:"dir,omitempty"`
+	// Merged is each part as it merged.
+	Merged []MergedPart `json:"merged,omitempty"`
+	// AfterMerge is a check of the merged code, run because a part merged past the check.
+	AfterMerge bool `json:"afterMerge,omitempty"`
+}
+
+// MergedPart is one part as it merged.
+type MergedPart struct {
+	Repo  string `json:"repo"`
+	Agent string `json:"agent"`
+	// Head is the commit that merged; empty when its branch was gone before Sindri saw it.
+	Head string `json:"head,omitempty"`
+	// Checked is whether a passed check saw that commit.
+	Checked bool `json:"checked"`
 }
 
 // Verdict is what the checking agent found.
@@ -176,7 +195,14 @@ func covers(check *GoalCheck, sig string) bool {
 // gateView turns a done goal into verifying, or needs-you, until a check
 // passed on its branches as they are now.
 func (w *Work) gateView(view *GoalView) {
-	if view.State != "done" || view.ClosedAt != nil || !w.VerifySettings().On {
+	if view.ClosedAt != nil || !w.VerifySettings().On {
+		return
+	}
+	if view.State == "merged" {
+		w.gateMerged(view)
+		return
+	}
+	if view.State != "done" {
 		return
 	}
 	parts := w.checkParts(view.ID)
@@ -196,6 +222,33 @@ func (w *Work) gateView(view *GoalView) {
 		view.State = "verifying"
 		view.Next = GoalNext{Action: "none", Text: "Checking the goal in a fresh agent"}
 	}
+}
+
+// gateMerged shows the check of a merged goal's code, once a part merged past the check.
+func (w *Work) gateMerged(view *GoalView) {
+	check, _ := w.Store.GoalCheck(view.ID)
+	if check == nil || (!check.AfterMerge && !mergedPast(check)) || w.mergedBefore(view.ID) {
+		return
+	}
+	view.Check = check
+	switch {
+	case !check.AfterMerge || check.State == CheckRunning:
+		view.Next = GoalNext{Action: "none", Text: "Checking the merged code in a fresh agent"}
+	case check.State == CheckNeedsYou:
+		view.Next = GoalNext{Action: "answer", Text: "The check of the merged code needs you: " + check.Note}
+	}
+}
+
+// mergedPast is whether a part merged without a passed check on its commit.
+func mergedPast(check *GoalCheck) bool {
+	return slices.ContainsFunc(check.Merged, func(m MergedPart) bool { return !m.Checked })
+}
+
+// mergedBefore is whether the goal had merged before Sindri noted merges: it is never checked after merging.
+func (w *Work) mergedBefore(id int64) bool {
+	var ids []int64
+	w.Store.Setting("verifyMergedBefore", &ids)
+	return slices.Contains(ids, id)
 }
 
 // MergeGate is whether an agent's branch may merge: a goal's branch merges
@@ -237,7 +290,7 @@ func (w *Work) MergeGate(agentID string, force bool) error {
 		return httpErr(409, "goal %d is being checked in a fresh agent; merge once the check passes", goal.ID)
 	case force:
 		return nil
-	case check == nil:
+	case check == nil || check.State == "":
 		return httpErr(409, "goal %d has not been checked yet; it merges once a fresh check passes on this branch (merge anyway to skip it)", goal.ID)
 	default:
 		return httpErr(409, "goal %d's last check (%s) was not on this commit or did not pass; it merges once a fresh check passes (merge anyway to skip it)", goal.ID, check.State)
@@ -258,16 +311,169 @@ func (w *Work) VerifyTick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var before []int64
+	if !w.Store.Setting("verifyMergedBefore", &before) {
+		before = []int64{}
+		for _, view := range views {
+			if view.State == "merged" || view.State == "closed" {
+				before = append(before, view.ID)
+			}
+		}
+		_ = w.Store.SetSetting("verifyMergedBefore", before)
+	}
 	for _, view := range views {
-		check, _ := w.Store.GoalCheck(view.ID)
+		if view.State == "closed" || slices.Contains(before, view.ID) {
+			continue
+		}
+		check := w.noteMerges(view.ID)
 		switch {
+		case check != nil && check.State == CheckRunning && check.AfterMerge:
+			w.readMergedCheck(&view.Goal, check)
 		case check != nil && check.State == CheckRunning:
 			w.readCheck(ctx, &view.Goal, check)
 		case view.State == "verifying":
 			w.startCheck(&view.Goal, check)
+		case view.State == "merged" && check != nil && !check.AfterMerge && mergedPast(check):
+			w.startMergedCheck(&view.Goal, check)
 		}
 	}
 	return nil
+}
+
+// noteMerges notes the goal's parts that merged since the last tick, and
+// whether a passed check saw what merged; the goal's check, nil when none.
+func (w *Work) noteMerges(id int64) *GoalCheck {
+	check, _ := w.Store.GoalCheck(id)
+	latest, err := w.latestPart(id)
+	if err != nil {
+		return check
+	}
+	noted := false
+	for repo, task := range latest {
+		if task.Branch == nil || !task.Merged {
+			continue
+		}
+		if check != nil && slices.ContainsFunc(check.Merged, func(m MergedPart) bool { return m.Agent == task.Agent }) {
+			continue
+		}
+		a, err := w.Agents.Get(task.Agent)
+		if err != nil || a.Worktree == nil {
+			continue
+		}
+		head := ""
+		if a.Worktree.branchExists() {
+			head, _ = tryGit(a.Worktree.Repo, "rev-parse", "--short", a.Worktree.Branch)
+		}
+		passed := check != nil && check.State == CheckPassed
+		checked := passed && (head == "" || slices.Contains(strings.Split(check.Signature, ","), repo+"@"+head))
+		if check == nil {
+			check = &GoalCheck{GoalID: id}
+		}
+		check.Merged = append(check.Merged, MergedPart{Repo: repo, Agent: task.Agent, Head: head, Checked: checked})
+		noted = true
+		if !checked {
+			w.logf("verify: goal %d's %s part merged past the check", id, repo)
+		}
+	}
+	if noted {
+		_ = w.Store.SaveGoalCheck(check)
+	}
+	return check
+}
+
+// mergedParts are the goal's merged parts, for a check of the merged code.
+func (w *Work) mergedParts(id int64) []checkPart {
+	latest, err := w.latestPart(id)
+	if err != nil {
+		return nil
+	}
+	var parts []checkPart
+	for repo, task := range latest {
+		if task.Branch == nil || !task.Merged {
+			continue
+		}
+		if a, err := w.Agents.Get(task.Agent); err == nil && a.Worktree != nil {
+			parts = append(parts, checkPart{repo: repo, agent: a})
+		}
+	}
+	slices.SortFunc(parts, func(a, b checkPart) int { return strings.Compare(a.repo, b.repo) })
+	return parts
+}
+
+// mergedRef is where a part's work merged: origin's base when it is ahead of
+// your checkout, as after a pull request merged on GitHub.
+func mergedRef(wt *Worktree) string {
+	_, _ = tryGit(wt.Repo, "fetch", "-q", "origin", wt.Base)
+	remote := "origin/" + wt.Base
+	if gitOK(wt.Repo, "show-ref", "--verify", "--quiet", "refs/remotes/"+remote) && gitOK(wt.Repo, "merge-base", "--is-ancestor", wt.Base, remote) {
+		return remote
+	}
+	return wt.Base
+}
+
+// startMergedCheck checks the merged code of each repo in a fresh agent.
+func (w *Work) startMergedCheck(goal *Goal, last *GoalCheck) *GoalCheck {
+	parts := w.mergedParts(goal.ID)
+	if len(parts) == 0 {
+		return last
+	}
+	check := &GoalCheck{GoalID: goal.ID, State: CheckRunning, Round: last.Round, Merged: last.Merged, AfterMerge: true, StartedAt: w.Store.ms()}
+	check.Dir = filepath.Join(w.Agents.worktreesRoot(), fmt.Sprintf("check-%d-%d", goal.ID, check.StartedAt))
+	if err := os.MkdirAll(check.Dir, 0o755); err != nil {
+		return w.checkNeedsYou(check, "could not make the check's folder: "+err.Error())
+	}
+	var places []string
+	for _, p := range parts {
+		dir := checkPlace(check, p.repo)
+		if _, err := git(p.agent.Worktree.Repo, "worktree", "add", "--detach", dir, mergedRef(p.agent.Worktree)); err != nil {
+			removeCheckDir(check, parts)
+			return w.checkNeedsYou(check, fmt.Sprintf("could not make a clean worktree of the merged %s: %s", p.repo, firstLine(err)))
+		}
+		places = append(places, dir)
+	}
+	start := w.startChecker
+	if start == nil {
+		start = w.Agents.Start
+	}
+	a, err := start(StartRequest{Cwd: check.Dir, Label: Clip("check merged: "+goal.Title, 60), Prompt: w.mergedPrompt(goal, parts, places),
+		PermissionMode: "auto", NoRemote: true, Engine: "claude",
+		DisallowedTools: []string{"Bash(git push:*)", "Bash(git commit:*)", "Bash(git checkout:*)", "Bash(git switch:*)", "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git worktree:*)"}})
+	if err != nil {
+		removeCheckDir(check, parts)
+		return w.checkNeedsYou(check, "could not start the checking agent: "+err.Error())
+	}
+	check.Agent = a.ID
+	_ = w.Store.SaveGoalCheck(check)
+	w.logf("verify: checking goal %d's merged code in agent %s", goal.ID, a.ID)
+	return check
+}
+
+// readMergedCheck reads the verdict on a goal's merged code: nothing goes
+// back to a part, so what is not met needs you.
+func (w *Work) readMergedCheck(goal *Goal, check *GoalCheck) {
+	a, err := w.Agents.Get(check.Agent)
+	if err != nil {
+		w.checkNeedsYou(check, "the checking agent is gone")
+		return
+	}
+	if busy(a.Status) {
+		return
+	}
+	defer removeCheckDir(check, w.mergedParts(goal.ID))
+	check.EndedAt = w.Store.ms()
+	verdict, err := ReadVerdict(cmp.Or(a.Result, a.LastText))
+	if err != nil {
+		w.checkNeedsYou(check, "the checking agent gave no verdict: "+err.Error())
+		return
+	}
+	check.Verdict = verdict
+	if !verdict.Pass {
+		w.checkNeedsYou(check, "the merged code does not meet the goal: "+unmet(verdict))
+		return
+	}
+	check.State = CheckPassed
+	_ = w.Store.SaveGoalCheck(check)
+	w.logf("verify: goal %d's merged code passed", goal.ID)
 }
 
 // RecheckGoal starts a fresh check now, whatever the last one said.
@@ -301,7 +507,7 @@ func (w *Work) startCheck(goal *Goal, last *GoalCheck) *GoalCheck {
 	}
 	check := &GoalCheck{GoalID: goal.ID, State: CheckRunning, Signature: signature(parts), StartedAt: w.Store.ms()}
 	if last != nil {
-		check.Round = last.Round
+		check.Round, check.Merged = last.Round, last.Merged
 	}
 	check.Dir = filepath.Join(w.Agents.worktreesRoot(), fmt.Sprintf("check-%d-%d", goal.ID, check.StartedAt))
 	if err := os.MkdirAll(check.Dir, 0o755); err != nil {
@@ -477,14 +683,7 @@ func ReadVerdict(text string) (*Verdict, error) {
 // VerifyPrompt is the checking agent's task.
 func (w *Work) VerifyPrompt(goal *Goal, parts []checkPart, places []string) string {
 	var b strings.Builder
-	b.WriteString("You check, with fresh eyes, whether a goal is really done. Other agents did the work; you have no memory of it and must not trust their account. Check the work itself.\n\n")
-	fmt.Fprintf(&b, "Goal %d: %s\n", goal.ID, goal.Title)
-	if goal.Context != "" {
-		b.WriteString("\nContext (background for the goal, not the goal itself):\n" + goal.Context + "\n")
-	}
-	if lines := w.goalPictureLines(goal); len(lines) > 0 {
-		b.WriteString("\nThe goal's own pictures (design: how it should look; current: how it looked before). Read each with the Read tool:\n" + strings.Join(lines, "\n") + "\n")
-	}
+	w.checkIntro(&b, goal)
 	b.WriteString("\nThe parts, each a clean detached worktree of its branch:\n")
 	for i, p := range parts {
 		wt := p.agent.Worktree
@@ -514,6 +713,42 @@ VERDICT
  "sendBack": [{"repo": "...", "missing": ["what that part must still do, one line each"]}],
  "visual": ["each visual mismatch, one line"]}
 pass is true only when every requirement is met and there is no visual mismatch.`)
+	return b.String()
+}
+
+// checkIntro is the goal as every check reads it.
+func (w *Work) checkIntro(b *strings.Builder, goal *Goal) {
+	b.WriteString("You check, with fresh eyes, whether a goal is really done. Other agents did the work; you have no memory of it and must not trust their account. Check the work itself.\n\n")
+	fmt.Fprintf(b, "Goal %d: %s\n", goal.ID, goal.Title)
+	if goal.Context != "" {
+		b.WriteString("\nContext (background for the goal, not the goal itself):\n" + goal.Context + "\n")
+	}
+	if lines := w.goalPictureLines(goal); len(lines) > 0 {
+		b.WriteString("\nThe goal's own pictures (design: how it should look; current: how it looked before). Read each with the Read tool:\n" + strings.Join(lines, "\n") + "\n")
+	}
+}
+
+// mergedPrompt is the task of a check of a goal's merged code.
+func (w *Work) mergedPrompt(goal *Goal, parts []checkPart, places []string) string {
+	var b strings.Builder
+	w.checkIntro(&b, goal)
+	b.WriteString("\nThe goal's work is merged, and at least one part merged without a passed check. Each repo is a clean detached worktree of the branch it merged into, as it is now:\n")
+	for i, p := range parts {
+		wt := p.agent.Worktree
+		fmt.Fprintf(&b, "- %s: %s (%s, with the goal's branch %s merged into it; find its commits with `git log`)\n", p.repo, places[i], wt.Base, wt.Branch)
+	}
+	b.WriteString(`
+What to do:
+1. Break the goal into the requirements it states. Background and ideas marked optional are not requirements.
+2. For each, check the merged code, not commit messages. Run the project's tests and checks (package.json's test/check scripts, go test, and so on) in each worktree.
+3. Change and commit nothing: the work is merged. Report what is wrong.
+4. Stop every process you started.
+
+End your final message with a line VERDICT and then one JSON object, and nothing after it:
+VERDICT
+{"pass": true|false,
+ "requirements": [{"text": "...", "met": true|false, "repo": "...", "why": "one line"}]}
+pass is true only when every requirement is met.`)
 	return b.String()
 }
 

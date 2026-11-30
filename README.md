@@ -416,6 +416,12 @@ branches as they are now; `POST /v1/goals/{id}/ship` with `{ force: true }`
 ships past a check that failed. Merging one part keeps the check on the
 rest, as long as their branches are where the check saw them.
 
+A part that merged past the check (merged anyway, or with commits the check
+never saw, here or on GitHub) is noted. Once every part merged, one more fresh
+check runs on the merged code of each repo (origin's base when it is ahead of
+your checkout). It changes nothing; when the goal is not met, the goal needs
+you. Goals merged before this release are not checked after merging.
+
 | Route | Who | What it does |
 | --- | --- | --- |
 | `POST /v1/goals/{id}/check` | owner | check again now, whatever the last check said |
