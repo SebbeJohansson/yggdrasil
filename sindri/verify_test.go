@@ -186,3 +186,13 @@ func TestAGoalBranchMergesOnlyOnceACheckPassedOnIt(t *testing.T) {
 		t.Fatalf("gated a branch outside any goal: %v", err)
 	}
 }
+
+func TestMergingOnePartKeepsTheCheckOnTheRest(t *testing.T) {
+	check := &GoalCheck{State: CheckPassed, Signature: "api@aaa,app@bbb,web@ccc"}
+	if !covers(check, "app@bbb,web@ccc") {
+		t.Fatalf("merging api made the rest need a new check")
+	}
+	if covers(check, "app@bbb,web@ddd") {
+		t.Fatalf("a new commit on web still counts as checked")
+	}
+}

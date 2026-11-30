@@ -413,7 +413,8 @@ branch. Bigger gaps go back to the part's own agent, and a new fresh check
 runs once the parts are done again. After `maxRounds` (3) failed checks the
 goal needs you. A goal is `done`, and ships, only once a check passed on its
 branches as they are now; `POST /v1/goals/{id}/ship` with `{ force: true }`
-ships past a check that failed.
+ships past a check that failed. Merging one part keeps the check on the
+rest, as long as their branches are where the check saw them.
 
 | Route | Who | What it does |
 | --- | --- | --- |

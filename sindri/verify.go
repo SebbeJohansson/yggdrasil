@@ -161,6 +161,18 @@ func signature(parts []checkPart) string {
 	return strings.Join(heads, ",")
 }
 
+// covers is whether a check saw every part as it is now. Merging a part
+// drops it from the parts, so the rest still count as checked.
+func covers(check *GoalCheck, sig string) bool {
+	seen := strings.Split(check.Signature, ",")
+	for _, head := range strings.Split(sig, ",") {
+		if !slices.Contains(seen, head) {
+			return false
+		}
+	}
+	return true
+}
+
 // gateView turns a done goal into verifying, or needs-you, until a check
 // passed on its branches as they are now.
 func (w *Work) gateView(view *GoalView) {
@@ -175,9 +187,9 @@ func (w *Work) gateView(view *GoalView) {
 	view.Check = check
 	sig := signature(parts)
 	switch {
-	case check != nil && check.Signature == sig && check.State == CheckPassed:
+	case check != nil && check.State == CheckPassed && covers(check, sig):
 		return
-	case check != nil && check.Signature == sig && check.State == CheckNeedsYou:
+	case check != nil && check.State == CheckNeedsYou && covers(check, sig):
 		view.State = "needs-you"
 		view.Next = GoalNext{Action: "answer", Text: "The goal check needs you: " + check.Note}
 	default:
