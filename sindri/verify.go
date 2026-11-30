@@ -438,7 +438,7 @@ func (w *Work) startMergedCheck(goal *Goal, last *GoalCheck) *GoalCheck {
 		start = w.Agents.Start
 	}
 	a, err := start(StartRequest{Cwd: check.Dir, Label: Clip("check merged: "+goal.Title, 60), Prompt: w.mergedPrompt(goal, parts, places),
-		PermissionMode: "auto", NoRemote: true, Engine: "claude",
+		PermissionMode: "auto", NoRemote: true, Engine: "claude", Model: w.checkModel(goal),
 		DisallowedTools: []string{"Bash(git push:*)", "Bash(git commit:*)", "Bash(git checkout:*)", "Bash(git switch:*)", "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git worktree:*)"}})
 	if err != nil {
 		removeCheckDir(check, parts)
@@ -534,7 +534,7 @@ func (w *Work) startCheck(goal *Goal, last *GoalCheck) *GoalCheck {
 		start = w.Agents.Start
 	}
 	a, err := start(StartRequest{Cwd: check.Dir, Label: Clip("check: "+goal.Title, 60), Prompt: w.VerifyPrompt(goal, parts, places),
-		PermissionMode: "auto", NoRemote: true, AllowedTools: allowed, Engine: "claude",
+		PermissionMode: "auto", NoRemote: true, AllowedTools: allowed, Engine: "claude", Model: w.checkModel(goal),
 		DisallowedTools: []string{"Bash(git push:*)", "Bash(git checkout:*)", "Bash(git switch:*)", "Bash(git reset:*)", "Bash(git rebase:*)", "Bash(git worktree:*)"}})
 	if err != nil {
 		removeCheckDir(check, parts)

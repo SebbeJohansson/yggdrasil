@@ -63,6 +63,8 @@ type GoalView struct {
 	State  string      `json:"state"` // draft, running, needs-you, done, merged, closed
 	Tasks  []GoalTask  `json:"tasks"`
 	Next   GoalNext    `json:"next"`
+	// Resolved is the model each phase runs on and the rule that picked it (models.go).
+	Resolved map[string]ResolvedModel `json:"resolvedModels"`
 	// Why is what its agents were told about why it exists; absent before it started.
 	Why *GoalWhy `json:"why,omitempty"`
 	// Check is its last fresh check (verify.go); absent before one ran.
@@ -208,7 +210,7 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 		}
 		current := currentParts(tasks)
 		why, _ := w.Store.GoalWhy(goal.ID)
-		view := GoalView{Goal: goal, Images: images, State: GoalState(current), Tasks: tasks, Next: NextFor(current), Why: why}
+		view := GoalView{Goal: goal, Images: images, State: GoalState(current), Tasks: tasks, Next: NextFor(current), Why: why, Resolved: ResolveModels(goal.Models, goal.AutoModel, w.Model)}
 		if view.State == "merged" {
 			_ = w.Store.RememberMerged(MergedGoal{ID: goal.ID, Title: goal.Title, Repos: goal.Repos, MergedAt: mergedAt(tasks, w.Store.ms())})
 		}
@@ -391,6 +393,7 @@ func (w *Work) startPartsOn(goal *Goal, repos []string, lane string) ([]Started,
 	parts = append(parts, fmt.Sprintf("(From goal %d, source: %s.)", goal.ID, goal.Source))
 	request := CodeRequest{Session: goal.Session, Prompt: strings.Join(parts, "\n\n"), Name: ShortTask(goal.Title, 50), Projects: repos, GoalID: &goal.ID, Goal: goal.Title}
 	w.laneRequest(goal, lane, &request)
+	request.Model = w.goalModel(goal, PhaseCode)
 	handed := w.Code(request, nil)
 	w.record(goal.Session, request.Goal, &handed)
 	var failed []string
@@ -967,6 +970,9 @@ type goalBody struct {
 	Source  string   `json:"source"`
 	Context *string  `json:"context"`
 	Night   *bool    `json:"night"`
+	// Models and AutoModel choose the model per phase (models.go); Models replaces the goal's whole choice.
+	Models    *GoalModels `json:"models"`
+	AutoModel *bool       `json:"autoModel"`
 }
 
 func (b goalBody) check(creating bool) error {
@@ -978,6 +984,11 @@ func (b goalBody) check(creating bool) error {
 	}
 	if b.Context != nil && len(*b.Context) > MaxGoalContext {
 		return httpErr(400, "`context` must be at most %d characters", MaxGoalContext)
+	}
+	if b.Models != nil {
+		if err := b.Models.Check(); err != nil {
+			return err
+		}
 	}
 	if len(b.Source) > 300 {
 		return httpErr(400, "`source` must be 1 to 300 characters")
@@ -1012,6 +1023,12 @@ func (w *Work) addGoal(rw http.ResponseWriter, r *http.Request) {
 		fail(rw, err)
 		return
 	}
+	if body.Models != nil || body.AutoModel != nil {
+		if err := w.Store.SetGoalModels(goal.ID, body.Models, body.AutoModel); err != nil {
+			fail(rw, err)
+			return
+		}
+	}
 	view, _ := w.goalView(goal.ID)
 	part.JSON(rw, http.StatusCreated, view)
 }
@@ -1023,8 +1040,8 @@ func (w *Work) patchGoal(rw http.ResponseWriter, r *http.Request) {
 		part.Error(rw, http.StatusBadRequest, err.Error())
 		return
 	}
-	if body.Title == nil && body.Repos == nil && body.Context == nil && body.Night == nil {
-		part.Error(rw, http.StatusBadRequest, "send `title`, `repos`, `context` and/or `night`")
+	if body.Title == nil && body.Repos == nil && body.Context == nil && body.Night == nil && body.Models == nil && body.AutoModel == nil {
+		part.Error(rw, http.StatusBadRequest, "send `title`, `repos`, `context`, `night`, `models` and/or `autoModel`")
 		return
 	}
 	if err := body.check(false); err != nil {
@@ -1053,6 +1070,10 @@ func (w *Work) patchGoal(rw http.ResponseWriter, r *http.Request) {
 			fail(rw, err)
 			return
 		}
+	}
+	if err := w.Store.SetGoalModels(id, body.Models, body.AutoModel); err != nil {
+		fail(rw, err)
+		return
 	}
 	if title != nil || repos != nil || context != nil {
 		if err := w.Store.UpdateGoal(id, title, repos, context); err != nil {

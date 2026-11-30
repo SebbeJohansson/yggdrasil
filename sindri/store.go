@@ -107,6 +107,8 @@ func OpenStore(path string) (*Store, error) {
 	// Columns added since a table was made; an error means it is already there.
 	_, _ = db.Exec(`ALTER TABLE goals ADD COLUMN closed_at INTEGER`)
 	_, _ = db.Exec(`ALTER TABLE goals ADD COLUMN night INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE goals ADD COLUMN models TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE goals ADD COLUMN auto_model INTEGER NOT NULL DEFAULT 0`)
 	if _, err := db.Exec(raceSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("sindri race schema: %w", err)
@@ -326,12 +328,16 @@ type Goal struct {
 	ClosedAt *int64 `json:"closedAt"`
 	// Night is whether the goal starts on its own tonight (the night shift).
 	Night bool `json:"night"`
+	// Models is the model chosen per phase; AutoModel picks by rule where none is (models.go).
+	Models    GoalModels `json:"models"`
+	AutoModel bool       `json:"autoModel"`
 }
 
 func scanGoal(row interface{ Scan(...any) error }) (Goal, error) {
 	var g Goal
-	var repos string
-	err := row.Scan(&g.ID, &g.At, &g.Title, &repos, &g.Source, &g.Session, &g.Context, &g.ClosedAt, &g.Night)
+	var repos, models string
+	err := row.Scan(&g.ID, &g.At, &g.Title, &repos, &g.Source, &g.Session, &g.Context, &g.ClosedAt, &g.Night, &models, &g.AutoModel)
+	_ = json.Unmarshal([]byte(models), &g.Models)
 	_ = json.Unmarshal([]byte(repos), &g.Repos)
 	if g.Repos == nil {
 		g.Repos = []string{}
@@ -353,7 +359,7 @@ func (s *Store) AddGoal(title string, repos []string, source, context, session s
 
 // Goal is one goal; nil when there is none.
 func (s *Store) Goal(id int64) (*Goal, error) {
-	g, err := scanGoal(s.db.QueryRow(`SELECT id, at, title, repos, source, session, context, closed_at, night FROM goals WHERE id = ?`, id))
+	g, err := scanGoal(s.db.QueryRow(`SELECT id, at, title, repos, source, session, context, closed_at, night, models, auto_model FROM goals WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -362,7 +368,7 @@ func (s *Store) Goal(id int64) (*Goal, error) {
 
 // Goals is every goal, newest first.
 func (s *Store) Goals() ([]Goal, error) {
-	rows, err := s.db.Query(`SELECT id, at, title, repos, source, session, context, closed_at, night FROM goals ORDER BY id DESC`)
+	rows, err := s.db.Query(`SELECT id, at, title, repos, source, session, context, closed_at, night, models, auto_model FROM goals ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -393,6 +399,22 @@ func (s *Store) UpdateGoal(id int64, title *string, repos []string, context *str
 	}
 	if context != nil {
 		if _, err := s.db.Exec(`UPDATE goals SET context = ? WHERE id = ?`, *context, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetGoalModels sets a goal's model per phase and whether it picks by rule.
+func (s *Store) SetGoalModels(id int64, models *GoalModels, auto *bool) error {
+	if models != nil {
+		encoded, _ := json.Marshal(models)
+		if _, err := s.db.Exec(`UPDATE goals SET models = ? WHERE id = ?`, string(encoded), id); err != nil {
+			return err
+		}
+	}
+	if auto != nil {
+		if _, err := s.db.Exec(`UPDATE goals SET auto_model = ? WHERE id = ?`, *auto, id); err != nil {
 			return err
 		}
 	}

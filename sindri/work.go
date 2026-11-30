@@ -9,6 +9,7 @@ package sindri
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -169,6 +170,8 @@ type CodeRequest struct {
 	Goal string `json:"goal,omitempty"`
 	// Engine is the agent engine to run on (claude, copilot, opencode); empty is the coding-agent setting.
 	Engine string `json:"engine,omitempty"`
+	// Model is the model to run on; empty is Work's Model.
+	Model string `json:"model,omitempty"`
 }
 
 // Started is one agent a request started.
@@ -207,7 +210,7 @@ func (w *Work) codeRequest(request CodeRequest, project string, slug string, oth
 		system += "\n\n" + rules
 	}
 	return StartRequest{
-		Cwd: project, Prompt: request.Prompt, Label: project + ": " + request.Name, Model: w.Model, Worktree: true,
+		Cwd: project, Prompt: request.Prompt, Label: project + ": " + request.Name, Model: cmp.Or(request.Model, w.Model), Worktree: true,
 		PermissionMode: "auto", AllowedTools: append(append([]string{}, CodingAllowed...), append(PlanRules(slug), "Write(/{shots}/**)", "Read(/{shots}/**)")...),
 		DisallowedTools: CodingDenied, AppendSystemPrompt: system, Slug: slug, Session: request.Session, Engine: request.Engine,
 	}

@@ -1148,6 +1148,8 @@ paths:
                 repos: { type: array, maxItems: 4, items: { type: string } }
                 source: { type: string, description: "manual, todo:<repo>:<line>, linear:<id>" }
                 context: { type: string, maxLength: 20000 }
+                models: { $ref: "#/components/schemas/GoalModels" }
+                autoModel: { type: boolean, description: "Pick by rule where no model is chosen: work agents Opus, the others Sonnet." }
       responses:
         "201": { $ref: "#/components/responses/Goal" }
         "400": { $ref: "#/components/responses/Error" }
@@ -1743,6 +1745,8 @@ paths:
                 repos: { type: array, items: { type: string } }
                 context: { type: string }
                 night: { type: boolean, description: Start this draft on its own tonight, in the night shift. }
+                models: { $ref: "#/components/schemas/GoalModels" }
+                autoModel: { type: boolean }
       responses:
         "200": { $ref: "#/components/responses/Goal" }
         "400": { $ref: "#/components/responses/Error" }
@@ -2346,6 +2350,20 @@ components:
         kind: { type: string, enum: [design, current] }
         note: { type: string }
         bytes: { type: integer }
+    GoalModels:
+      type: object
+      description: "The model per phase; a missing key is not chosen. Each is an alias (opus, sonnet, haiku, fable) or a full model ID (claude-opus-5-5); anything else is a 400 when the goal is made or changed. PATCH replaces the whole object. Phases: plan and code are work, default is every other agent of the goal (its checks)."
+      additionalProperties: false
+      properties:
+        plan: { type: string, example: opus }
+        code: { type: string, example: opus }
+        default: { type: string, example: sonnet }
+    ResolvedModel:
+      type: object
+      required: [model, rule]
+      properties:
+        model: { type: string }
+        rule: { type: string, enum: [models.plan, models.code, models.default, auto, fallback] }
     Goal:
       type: object
       required: [id, at, title, repos, source, context, session, images, state, tasks, next]
@@ -2359,6 +2377,15 @@ components:
         session: { type: string }
         closedAt: { type: [integer, "null"], description: When you closed the goal without merging it all; null while open. }
         night: { type: boolean, description: Whether the goal starts on its own tonight. Cleared when the night shift starts it. }
+        models: { $ref: "#/components/schemas/GoalModels" }
+        autoModel: { type: boolean }
+        resolvedModels:
+          type: object
+          description: "The model each phase runs on and the rule that picked it: models.<phase>, models.default, auto or fallback (DELEGATE_MODEL). An empty model is the CLI's own default."
+          properties:
+            plan: { $ref: "#/components/schemas/ResolvedModel" }
+            code: { $ref: "#/components/schemas/ResolvedModel" }
+            default: { $ref: "#/components/schemas/ResolvedModel" }
         images: { type: array, items: { $ref: "#/components/schemas/GoalImage" } }
         state: { type: string, enum: [draft, running, verifying, needs-you, done, merged, closed], description: "verifying: every part is done and a fresh agent is checking the goal; it is done once that check passes on its branches as they are now." }
         tasks: { type: array, items: { $ref: "#/components/schemas/GoalTask" } }
