@@ -194,4 +194,7 @@ func TestUsageSplitsChecksFromDevelopment(t *testing.T) {
 	if len(empty.ByPurpose) != 2 {
 		t.Fatalf("empty %+v", empty.ByPurpose)
 	}
+	if all, _ := u.Report(UsageFilter{}); all.ByPurpose != nil {
+		t.Fatalf("not a goal %+v", all.ByPurpose)
+	}
 }

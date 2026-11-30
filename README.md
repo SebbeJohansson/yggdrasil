@@ -1176,7 +1176,7 @@ days stays here.
 
 | Route | Who | What it does |
 | --- | --- | --- |
-| `GET /v1/usage` | anyone | `?since=` (7 days) → totals by day, model, project, caller (`you`, `agent`, or the part that asked Sindri, `:feature`) goal and purpose (`byPurpose`: `development` and `checks`, the fresh agents that verify a goal), with the plan's last shares |
+| `GET /v1/usage` | anyone | `?since=` (7 days) → totals by day, model, project, caller (`you`, `agent`, or the part that asked Sindri, `:feature`) goal and, for `?goal=`, purpose (`byPurpose`: `development` and `checks`, the fresh agents that verify a goal), with the plan's last shares |
 | `GET /v1/tools` | anyone | `?since=` (7 days) → each tool's calls, failures, average and slowest time |
 | `GET /v1/traces` | anyone | `?since=` (1 day) `&limit=` (50) → your latest prompts, each with its calls, tools, failures and tokens |
 | `GET /v1/traces/{prompt}` | anyone | one prompt in full, with its spans: each API call, and each tool call under the call that asked for it |

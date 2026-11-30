@@ -147,9 +147,9 @@ type UsageReport struct {
 	ByModel  []UsageTotal `json:"byModel"`
 	// ByAgent is each agent's turns, keyed by its id.
 	ByAgent []UsageTotal `json:"byAgent"`
-	// ByPurpose splits the usage into "development" and "checks", both always
-	// present, summing to Total.
-	ByPurpose []UsageTotal `json:"byPurpose"`
+	// ByPurpose splits a goal's usage into "development" and "checks", both
+	// present, summing to Total; left out when the report is not for one goal.
+	ByPurpose []UsageTotal `json:"byPurpose,omitempty"`
 	// Recent is the newest entries, only for one goal or conversation.
 	Recent  []UsageEntry `json:"recent,omitempty"`
 	Window  UsageWindow  `json:"window"`
@@ -338,7 +338,11 @@ func (u *Usage) Report(f UsageFilter) (UsageReport, error) {
 		}
 		*g.into = totals
 	}
-	r.ByPurpose = withPurposes(r.ByPurpose)
+	if f.GoalID != 0 {
+		r.ByPurpose = withPurposes(r.ByPurpose)
+	} else {
+		r.ByPurpose = nil
+	}
 	// No agent is not an agent.
 	agents := r.ByAgent[:0]
 	for _, t := range r.ByAgent {
