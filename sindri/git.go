@@ -513,8 +513,14 @@ func (w *Worktree) branchExists() bool {
 	return gitOK(w.Repo, "show-ref", "--verify", "--quiet", "refs/heads/"+w.Branch)
 }
 
+// isMerged is whether the branch is in base, locally or on origin: a pull
+// request merged on GitHub counts even while your checkout of base is behind.
 func (w *Worktree) isMerged() bool {
-	return gitOK(w.Repo, "merge-base", "--is-ancestor", w.Branch, w.Base)
+	if gitOK(w.Repo, "merge-base", "--is-ancestor", w.Branch, w.Base) {
+		return true
+	}
+	remote := "refs/remotes/origin/" + w.Base
+	return gitOK(w.Repo, "show-ref", "--verify", "--quiet", remote) && gitOK(w.Repo, "merge-base", "--is-ancestor", w.Branch, remote)
 }
 
 // Retarget points the worktree at the repo's default branch once the branch
@@ -965,7 +971,8 @@ func (w *Worktree) Remove(force bool) (string, error) {
 	if w.branchExists() {
 		switch {
 		case w.isMerged():
-			if _, err := git(w.Repo, "branch", "-d", w.Branch); err != nil {
+			// -D: merged may mean on origin only, which -d does not see.
+			if _, err := git(w.Repo, "branch", "-D", w.Branch); err != nil {
 				return "", err
 			}
 			done = append(done, "deleted "+w.Branch)
