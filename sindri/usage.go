@@ -85,6 +85,8 @@ type UsageEntry struct {
 	// Ref is the device's own id for it, so a report sent twice counts once.
 	Ref   string `json:"ref,omitempty"`
 	Model string `json:"model,omitempty"`
+	// Purpose is "checks" for what verified a goal, else "development"; set when reported.
+	Purpose string `json:"purpose,omitempty"`
 	// TokensIn is all the input, CacheRead and CacheWrite included.
 	TokensIn   int64 `json:"tokensIn"`
 	CacheRead  int64 `json:"cacheRead,omitempty"`
@@ -145,6 +147,9 @@ type UsageReport struct {
 	ByModel  []UsageTotal `json:"byModel"`
 	// ByAgent is each agent's turns, keyed by its id.
 	ByAgent []UsageTotal `json:"byAgent"`
+	// ByPurpose splits the usage into "development" and "checks", both always
+	// present, summing to Total.
+	ByPurpose []UsageTotal `json:"byPurpose"`
 	// Recent is the newest entries, only for one goal or conversation.
 	Recent  []UsageEntry `json:"recent,omitempty"`
 	Window  UsageWindow  `json:"window"`
@@ -212,6 +217,9 @@ func (u *Usage) Record(e UsageEntry) {
 	}
 	if e.Engine == "" {
 		e.Engine = "claude"
+	}
+	if e.GoalID == 0 && e.Agent != "" {
+		_ = u.Store.db.QueryRow(`SELECT goal_id FROM check_agents WHERE agent = ?`, e.Agent).Scan(&e.GoalID)
 	}
 	if e.GoalID == 0 && e.Agent != "" {
 		_ = u.Store.db.QueryRow(`SELECT goal_id FROM tasks WHERE agent = ? AND goal_id IS NOT NULL ORDER BY id DESC LIMIT 1`, e.Agent).Scan(&e.GoalID)
@@ -321,6 +329,7 @@ func (u *Usage) Report(f UsageFilter) (UsageReport, error) {
 		{&r.ByEngine, `engine`},
 		{&r.ByModel, `model`},
 		{&r.ByAgent, `agent`},
+		{&r.ByPurpose, usagePurposeSQL},
 	}
 	for _, g := range groups {
 		totals, err := group(g.key)
@@ -329,6 +338,7 @@ func (u *Usage) Report(f UsageFilter) (UsageReport, error) {
 		}
 		*g.into = totals
 	}
+	r.ByPurpose = withPurposes(r.ByPurpose)
 	// No agent is not an agent.
 	agents := r.ByAgent[:0]
 	for _, t := range r.ByAgent {
@@ -354,8 +364,25 @@ func (u *Usage) Report(f UsageFilter) (UsageReport, error) {
 	return r, nil
 }
 
+// usagePurposeSQL is what an entry was for: checks for the fresh agents that
+// verify a goal and for calls whose feature is a check, development otherwise.
+const usagePurposeSQL = `CASE WHEN agent IN (SELECT agent FROM check_agents) OR feature IN ('check', 'checks', 'verify') THEN 'checks' ELSE 'development' END`
+
+// withPurposes always has both purposes, development first.
+func withPurposes(in []UsageTotal) []UsageTotal {
+	out := []UsageTotal{{Key: "development"}, {Key: "checks"}}
+	for _, t := range in {
+		if t.Key == "checks" {
+			out[1] = t
+		} else {
+			out[0] = t
+		}
+	}
+	return out
+}
+
 func (u *Usage) recent(where string, args []any, limit int) ([]UsageEntry, error) {
-	rows, err := u.Store.db.Query(`SELECT at, source, engine, caller, feature, agent, COALESCE(goal_id, 0), session, device, model,
+	rows, err := u.Store.db.Query(`SELECT at, source, engine, caller, feature, agent, COALESCE(goal_id, 0), session, device, model, `+usagePurposeSQL+`,
 		tokens_in, cache_read, cache_write, tokens_out, reasoning, cost_usd, credits FROM usage WHERE `+where+` ORDER BY at DESC, id DESC LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		return nil, err
@@ -364,7 +391,7 @@ func (u *Usage) recent(where string, args []any, limit int) ([]UsageEntry, error
 	out := []UsageEntry{}
 	for rows.Next() {
 		var e UsageEntry
-		if err := rows.Scan(&e.At, &e.Source, &e.Engine, &e.Caller, &e.Feature, &e.Agent, &e.GoalID, &e.Session, &e.Device, &e.Model,
+		if err := rows.Scan(&e.At, &e.Source, &e.Engine, &e.Caller, &e.Feature, &e.Agent, &e.GoalID, &e.Session, &e.Device, &e.Model, &e.Purpose,
 			&e.TokensIn, &e.CacheRead, &e.CacheWrite, &e.TokensOut, &e.Reasoning, &e.CostUSD, &e.Credits); err != nil {
 			return nil, err
 		}

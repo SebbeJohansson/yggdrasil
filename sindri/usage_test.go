@@ -166,3 +166,32 @@ func TestTheLedgerTellsHlidskjalfWhoAskedForASession(t *testing.T) {
 		t.Fatal("session id")
 	}
 }
+
+func TestUsageSplitsChecksFromDevelopment(t *testing.T) {
+	store, err := OpenStore(t.TempDir() + "/s.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	u := &Usage{Store: store}
+	now := store.ms()
+	if _, err := store.db.Exec(`INSERT INTO check_agents (agent, goal_id) VALUES ('chk', 7)`); err != nil {
+		t.Fatal(err)
+	}
+	u.Record(UsageEntry{At: now, Source: "agent", Agent: "dev", GoalID: 7, TokensIn: 300, TokensOut: 100})
+	u.Record(UsageEntry{At: now, Source: "agent", Agent: "chk", TokensIn: 40, TokensOut: 10})
+	r, err := u.Report(UsageFilter{GoalID: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.ByPurpose) != 2 || r.ByPurpose[0].Key != "development" || r.ByPurpose[0].TokensIn != 300 || r.ByPurpose[1].Key != "checks" || r.ByPurpose[1].TokensIn != 40 {
+		t.Fatalf("by purpose %+v", r.ByPurpose)
+	}
+	if len(r.Recent) != 2 || r.Recent[0].Purpose != "checks" || r.Recent[1].Purpose != "development" {
+		t.Fatalf("recent %+v", r.Recent)
+	}
+	empty, _ := u.Report(UsageFilter{GoalID: 99})
+	if len(empty.ByPurpose) != 2 {
+		t.Fatalf("empty %+v", empty.ByPurpose)
+	}
+}

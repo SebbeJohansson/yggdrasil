@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS goal_checks (
 	goal_id INTEGER PRIMARY KEY,
 	data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS check_agents (agent TEXT PRIMARY KEY, goal_id INTEGER NOT NULL);
+INSERT OR IGNORE INTO check_agents (agent, goal_id) SELECT json_extract(data, '$.agent'), goal_id FROM goal_checks WHERE json_extract(data, '$.agent') IS NOT NULL AND json_extract(data, '$.agent') != '';
 `
 
 // Check states.
@@ -321,6 +323,7 @@ func (w *Work) startCheck(goal *Goal, last *GoalCheck) *GoalCheck {
 		return w.checkNeedsYou(check, "could not start the checking agent: "+err.Error())
 	}
 	check.Agent = a.ID
+	_, _ = w.Store.db.Exec(`INSERT OR REPLACE INTO check_agents (agent, goal_id) VALUES (?, ?)`, a.ID, goal.ID)
 	_ = w.Store.SaveGoalCheck(check)
 	w.logf("verify: checking goal %d in agent %s", goal.ID, a.ID)
 	return check
