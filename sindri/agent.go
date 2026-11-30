@@ -433,9 +433,14 @@ var notDone = regexp.MustCompile(`(?im)^[\s*_-]*not done:`)
 
 // AsksForReply is whether a stopped agent's last words ask you something,
 // or name a piece of its task it could not do.
+// Quoted text is left out: a quoted "What do you want done?" names text, it asks nothing.
 func (a *Agent) AsksForReply() bool {
-	return (a.Status == Waiting || a.Status == Done) && a.LastText != "" && (asks.MatchString(a.LastText) || notDone.MatchString(a.LastText))
+	text := quoted.ReplaceAllString(a.LastText, `""`)
+	return (a.Status == Waiting || a.Status == Done) && a.LastText != "" && (asks.MatchString(text) || notDone.MatchString(text))
 }
+
+// quoted is text in straight, curly or backtick quotes on one line.
+var quoted = regexp.MustCompile("\"[^\"\n]*\"|“[^”\n]*”|`[^`\n]*`")
 
 var (
 	bashRule      = regexp.MustCompile(`^Bash(?:\((.+)\))?$`)

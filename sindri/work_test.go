@@ -468,9 +468,13 @@ func TestReadUnfinished(t *testing.T) {
 
 func TestANotDoneLineNeedsYou(t *testing.T) {
 	for text, want := range map[string]bool{
-		"Changed munin/. Tests pass.\nNot done: the Huginn rule needs a token": true,
-		"Changed munin/.\n- **Not done:** the card":                            true,
-		"Changed munin/. Everything is done: tests pass.":                      false,
+		"Changed munin/. Tests pass.\nNot done: the Huginn rule needs a token":   true,
+		"Changed munin/.\n- **Not done:** the card":                              true,
+		"Changed munin/. Everything is done: tests pass.":                        false,
+		`It shows a spinner instead of the "What do you want done?" start view.`: false,
+		"It shows a spinner instead of the “What do you want done?” view.":       false,
+		"Set `should I retry?` to false. Tests pass.":                            false,
+		`The "Retry" button is back. Do you want it on the card too?`:            true,
 	} {
 		a := &Agent{Status: Waiting, LastText: text}
 		if a.AsksForReply() != want {
