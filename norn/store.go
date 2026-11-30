@@ -328,6 +328,13 @@ type Turn struct {
 }
 
 // AddTurn adds your message or Norn's to a conversation, and returns its id.
+// LastTurnID is the newest turn's id in a conversation, 0 for none.
+func (s *Store) LastTurnID(ctx context.Context, session string) (int64, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM turns WHERE session = ?`, session).Scan(&id)
+	return id, err
+}
+
 func (s *Store) AddTurn(ctx context.Context, session, role, content string, label *string, decision *int64, via *string) (int64, error) {
 	result, err := s.db.ExecContext(ctx, `INSERT INTO turns (session, role, content, at, label, decision, via) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		session, role, content, s.ms(), label, decision, via)

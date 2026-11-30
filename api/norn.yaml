@@ -1813,7 +1813,18 @@ paths:
                 images: { type: array, maxItems: 5, items: { type: string } }
                 communication: { type: string, enum: [concise, detailed, verbose] }
                 mode: { type: string, enum: [auto, manual] }
+                async: { type: boolean, description: "Take the message and answer 202 at once. Norn handles it after, one message at a time per conversation; the answer, or why there is none, comes back through GET /v1/chat." }
       responses:
+        "202":
+          description: Taken (async). Turns after `after` in this session are the message and its answer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, after]
+                properties:
+                  session: { type: string }
+                  after: { type: integer }
         "200":
           description: The answer.
           content:

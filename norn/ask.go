@@ -38,6 +38,9 @@ type AskRequest struct {
 	Images        []string `json:"images,omitempty"`
 	Communication string   `json:"communication,omitempty"`
 	Mode          string   `json:"mode,omitempty"`
+	// Async takes the message and answers at once with 202; the answer, or
+	// why there is none, lands in the conversation for GET /v1/chat to read.
+	Async bool `json:"async,omitempty"`
 	// Force sends the message where a correction said it belonged; never from a request body.
 	Force *Forced `json:"-"`
 	// Caller is who sent it (the token's name); empty for Norn itself.
@@ -879,6 +882,18 @@ func (n *Norn) askRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.Caller = part.Caller(r)
+	if request.Async {
+		if request.Session == "" {
+			request.Session = newSessionID()
+		}
+		after, _ := n.Store.LastTurnID(r.Context(), request.Session)
+		go n.askLater(request)
+		part.JSON(w, http.StatusAccepted, Accepted{Session: request.Session, After: after})
+		return
+	}
+	if request.Session != "" {
+		defer n.askLocks.lock(request.Session)()
+	}
 	response, err := n.Ask(r.Context(), request)
 	if err != nil {
 		part.Error(w, http.StatusBadGateway, err.Error())

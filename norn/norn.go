@@ -111,7 +111,10 @@ type Norn struct {
 	Recaps *Recaps
 	// suggestions remembers what the improve check said about each sentence.
 	suggestions *SuggestionCache
-	logf        func(format string, args ...any)
+	// askLocks keeps one message at a time per conversation, so a message
+	// sent while the one before it is still being answered lands after it.
+	askLocks askLocks
+	logf     func(format string, args ...any)
 }
 
 // New makes Norn over its store and model client.
