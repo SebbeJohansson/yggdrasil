@@ -81,3 +81,54 @@ func TestAGoalsAgentRunsOnItsResolvedModel(t *testing.T) {
 		t.Errorf("resolved %+v", view.Resolved)
 	}
 }
+
+func TestADifferentPlanModelStartsAPlanningAgentThenTheCodeAgent(t *testing.T) {
+	w, _ := newWork(t)
+	goal, _ := w.Store.AddGoal("Build the whole thing", []string{"demo"}, "manual", "", "goal-p")
+	_ = w.Store.SetGoalModels(goal.ID, &GoalModels{Plan: "opus", Code: "sonnet"}, nil)
+	started, _, err := w.StartGoal(goal.ID, nil)
+	if err != nil || len(started) != 1 {
+		t.Fatalf("got %+v %v", started, err)
+	}
+	planner := started[0].AgentID
+	if started[0].Phase != PhasePlan {
+		t.Fatalf("phase %q", started[0].Phase)
+	}
+	if a, _ := w.Agents.Get(planner); a.Worktree != nil {
+		t.Error("the planning agent made a worktree")
+	}
+	if view := must2(w.goalView(goal.ID)); view.State != "running" || view.Tasks[0].Kind != PhasePlan {
+		t.Errorf("state %s tasks %+v", view.State, view.Tasks)
+	}
+	waitFor(t, w.Agents, planner, func(a *Agent) bool { return a.Status == Waiting })
+	feedUntil(t, w, func() bool {
+		view := must2(w.goalView(goal.ID))
+		return len(view.Tasks) == 2
+	})
+	view := must2(w.goalView(goal.ID))
+	coder := view.Tasks[1]
+	if coder.Kind != "code" || coder.Agent == planner || coder.Branch == nil {
+		t.Fatalf("code task %+v", coder)
+	}
+	if view.Resolved[PhasePlan].Agents[0].Agent != planner || view.Resolved[PhaseCode].Agents[0].Agent != coder.Agent {
+		t.Errorf("agents %+v", view.Resolved)
+	}
+	if n := len(must2(w.Store.GoalTasks())); n != 2 {
+		t.Errorf("%d tasks: the hand-over ran twice", n)
+	}
+}
+
+func TestTheSamePlanAndCodeModelShareOneAgent(t *testing.T) {
+	w, _ := newWork(t)
+	goal, _ := w.Store.AddGoal("Add a work file", []string{"demo"}, "manual", "", "goal-s")
+	_ = w.Store.SetGoalModels(goal.ID, &GoalModels{Plan: "opus", Code: "opus"}, nil)
+	started, _, err := w.StartGoal(goal.ID, nil)
+	if err != nil || len(started) != 1 || started[0].Phase != "" {
+		t.Fatalf("got %+v %v", started, err)
+	}
+	waitFor(t, w.Agents, started[0].AgentID, func(a *Agent) bool { return a.Status == Waiting })
+	view := must2(w.goalView(goal.ID))
+	if view.Resolved[PhasePlan].Agents[0].Agent != started[0].AgentID || view.Resolved[PhaseCode].Agents[0].Agent != started[0].AgentID {
+		t.Errorf("agents %+v", view.Resolved)
+	}
+}

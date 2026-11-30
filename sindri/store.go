@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS tasks_by_agent ON tasks (agent, id);
 CREATE INDEX IF NOT EXISTS tasks_by_at ON tasks (at);
 CREATE INDEX IF NOT EXISTS tasks_by_goal ON tasks (goal_id);
+CREATE TABLE IF NOT EXISTS plan_handoffs (
+	agent TEXT PRIMARY KEY,
+	request TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS goals (
 	id INTEGER PRIMARY KEY,
 	at INTEGER NOT NULL,

@@ -2364,6 +2364,15 @@ components:
       properties:
         model: { type: string }
         rule: { type: string, enum: [models.plan, models.code, models.default, auto, fallback] }
+        agents:
+          type: array
+          description: "The agent each repo's part ran this phase on, once started. Plan and code that share a model share one agent, listed under both; the default phase lists the goal's checking agent with an empty repo."
+          items:
+            type: object
+            required: [repo, agent]
+            properties:
+              repo: { type: string }
+              agent: { type: string }
     Goal:
       type: object
       required: [id, at, title, repos, source, context, session, images, state, tasks, next]
@@ -2568,6 +2577,7 @@ components:
         id: { type: integer }
         repo: { type: [string, "null"] }
         agent: { type: string }
+        kind: { type: string, enum: [plan, code], description: "plan: a planning agent on the plan model; its code agent follows as a newer task of the same repo when it finishes." }
         status: { type: string }
         label: { type: [string, "null"] }
         branch: { type: [string, "null"] }

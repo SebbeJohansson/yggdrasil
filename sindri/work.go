@@ -150,6 +150,11 @@ func (w *Work) start(request StartRequest, communication, mode string) (*Agent, 
 	if request.Session != "" {
 		_ = w.Store.Bind(a.ID, request.Session, communication, mode, signatureOf(a))
 	}
+	if request.Handoff != "" {
+		if err := w.Store.SaveHandoff(a.ID, request.Handoff); err != nil {
+			w.logf("could not keep a planning agent's hand-over: %v", err)
+		}
+	}
 	return a, nil
 }
 
@@ -172,6 +177,9 @@ type CodeRequest struct {
 	Engine string `json:"engine,omitempty"`
 	// Model is the model to run on; empty is Work's Model.
 	Model string `json:"model,omitempty"`
+	// PlanModel is the model of a planning agent that goes first; only with PlanSeparate (plan.go).
+	PlanModel    string `json:"planModel,omitempty"`
+	PlanSeparate bool   `json:"planSeparate,omitempty"`
 }
 
 // Started is one agent a request started.
@@ -180,6 +188,8 @@ type Started struct {
 	Status  string `json:"status"`
 	Project string `json:"project,omitempty"`
 	Branch  string `json:"branch,omitempty"`
+	// Phase is plan for a planning agent, whose code agent starts when it finishes; empty for one that codes.
+	Phase string `json:"phase,omitempty"`
 }
 
 // Handed is what handing work over did.
@@ -239,6 +249,9 @@ func (w *Work) Code(request CodeRequest, join *joining) Handed {
 			}
 		}
 		start := w.codeRequest(request, project, slug, others, lead)
+		if request.PlanSeparate {
+			start = w.planRequest(request, project, start)
+		}
 		a, err := w.start(start, request.Communication, request.Mode)
 		if err != nil {
 			var refused *HTTPError
@@ -250,6 +263,9 @@ func (w *Work) Code(request CodeRequest, join *joining) Handed {
 			continue
 		}
 		started := Started{AgentID: a.ID, Status: a.Status, Project: project}
+		if start.Handoff != "" {
+			started.Phase = PhasePlan
+		}
 		if a.Worktree != nil {
 			started.Branch = a.Worktree.Branch
 		}
@@ -298,7 +314,11 @@ func (w *Work) record(session, goal string, handed *Handed) {
 				partOf = -1
 			}
 		}
-		id, err := w.Store.AddTask(session, goal, "code", part.AgentID, part.Project, part.Branch, partOf, handed.goalID)
+		kind := "code"
+		if part.Phase == PhasePlan {
+			kind = PhasePlan
+		}
+		id, err := w.Store.AddTask(session, goal, kind, part.AgentID, part.Project, part.Branch, partOf, handed.goalID)
 		if err != nil {
 			w.logf("could not record a task: %v", err)
 			continue
@@ -311,7 +331,11 @@ func (w *Work) record(session, goal string, handed *Handed) {
 		if group == 0 && len(handed.Parts) > 0 {
 			group = -1
 		}
-		id, err := w.Store.AddTask(session, goal, "code", "", start.Cwd, "", group, handed.goalID)
+		kind := "code"
+		if start.Handoff != "" {
+			kind = PhasePlan
+		}
+		id, err := w.Store.AddTask(session, goal, kind, "", start.Cwd, "", group, handed.goalID)
 		if err != nil {
 			continue
 		}
@@ -460,7 +484,7 @@ func (w *Work) actOnNotes(ctx context.Context, a *Agent, notes string) bool {
 		return true
 	}
 	projects := projectNames(FindProjects(w.Agents.roots[0]))
-	if wanted := NeededParts(notes, projects); len(wanted) > 0 && (task.Kind != "code" || task.Branch != nil) {
+	if wanted := NeededParts(notes, projects); len(wanted) > 0 && task.Kind != PhasePlan && (task.Kind != "code" || task.Branch != nil) {
 		var busy []string
 		for _, part := range wanted {
 			handed := w.startPart(ctx, task, part)
@@ -723,6 +747,10 @@ func (w *Work) Feed(ctx context.Context) error {
 			if renamed, err := w.Agents.Rename(a.ID, Relabel(a.Label, picked)); err == nil {
 				a.Label = renamed.Label
 			}
+		}
+		if outcome := outcomeOf(a); outcome == "done" && w.handOver(a) == errHandOverLater {
+			_ = w.Store.SetSeen(a.ID, binding.Seen)
+			continue
 		}
 		if outcome := outcomeOf(a); outcome != "" {
 			result := snap.lastError
@@ -1003,6 +1031,10 @@ func (w *Work) TaskViews(tasks []Task) []TaskView {
 			view.Status = "done"
 		default:
 			view.Status = "gone"
+		}
+		// A planning agent is running until its code agent has started, however quiet it is.
+		if t.Kind == PhasePlan && t.Outcome == nil && view.Status == "done" {
+			view.Status = "running"
 		}
 		// Pictures hold back review, not a branch already merged.
 		if current && view.Status == "done" && photographing[t.Agent] && (s.agent.Worktree == nil || !s.agent.Worktree.IsLanded()) {

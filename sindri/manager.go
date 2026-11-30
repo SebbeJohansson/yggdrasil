@@ -38,12 +38,14 @@ const (
 
 // StartRequest is POST /v1/agents.
 type StartRequest struct {
-	Cwd             string   `json:"cwd"`
-	Prompt          string   `json:"prompt"`
-	Label           string   `json:"label,omitempty"`
-	PermissionMode  string   `json:"permissionMode,omitempty"`
-	Model           string   `json:"model,omitempty"`
-	AddRoots        bool     `json:"addRoots,omitempty"`
+	Cwd            string `json:"cwd"`
+	Prompt         string `json:"prompt"`
+	Label          string `json:"label,omitempty"`
+	PermissionMode string `json:"permissionMode,omitempty"`
+	Model          string `json:"model,omitempty"`
+	AddRoots       bool   `json:"addRoots,omitempty"`
+	// Handoff is a planning agent's code agent, a StartRequest as JSON: started on the plan model's finish (plan.go).
+	Handoff         string   `json:"handoff,omitempty"`
 	Worktree        bool     `json:"worktree,omitempty"`
 	Slug            string   `json:"slug,omitempty"`
 	AllowedTools    []string `json:"allowedTools,omitempty"`

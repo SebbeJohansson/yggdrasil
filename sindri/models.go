@@ -1,6 +1,7 @@
 package sindri
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -71,23 +72,31 @@ func (m GoalModels) Check() error {
 type ResolvedModel struct {
 	Model string `json:"model"`
 	Rule  string `json:"rule"`
+	// Agents is the agent each repo's part ran this phase on, once started; a phase that shares one agent with another lists the same agent.
+	Agents []PhaseAgent `json:"agents"`
+}
+
+// PhaseAgent is the agent that ran a phase for one repo.
+type PhaseAgent struct {
+	Repo  string `json:"repo"`
+	Agent string `json:"agent"`
 }
 
 // ResolveModel picks the model for a phase of a goal.
 func ResolveModel(models GoalModels, auto bool, phase, fallback string) ResolvedModel {
 	if name := models.Of(phase); name != "" {
-		return ResolvedModel{name, "models." + phase}
+		return ResolvedModel{Model: name, Rule: "models." + phase}
 	}
 	if models.Default != "" {
-		return ResolvedModel{models.Default, "models.default"}
+		return ResolvedModel{Model: models.Default, Rule: "models.default"}
 	}
 	if auto {
 		if phase == PhasePlan || phase == PhaseCode {
-			return ResolvedModel{"opus", RuleAuto}
+			return ResolvedModel{Model: "opus", Rule: RuleAuto}
 		}
-		return ResolvedModel{"sonnet", RuleAuto}
+		return ResolvedModel{Model: "sonnet", Rule: RuleAuto}
 	}
-	return ResolvedModel{fallback, RuleFallback}
+	return ResolvedModel{Model: fallback, Rule: RuleFallback}
 }
 
 // ResolveModels is every phase's model.
@@ -127,4 +136,48 @@ func (w *Work) checkModel(goal *Goal) string {
 		return r.Model
 	}
 	return ""
+}
+
+// phaseAgents says which agent ran each phase, per repo, from the goal's
+// tasks: a repo with a planning agent plans on it and codes on the one that
+// followed; one without plans and codes on its one agent. The default phase
+// (checks) has the goal's checking agent, if any.
+func phaseAgents(resolved map[string]ResolvedModel, tasks []GoalTask, check *GoalCheck) {
+	plan, code := map[string]string{}, map[string]string{}
+	var repos []string
+	for _, t := range currentOrAll(tasks) {
+		repo := repoOf(t)
+		if t.Agent == "" || repo == "" {
+			continue
+		}
+		if !slices.Contains(repos, repo) {
+			repos = append(repos, repo)
+		}
+		if t.Kind == PhasePlan {
+			plan[repo], code[repo] = t.Agent, "" // a new cycle of the part
+		} else {
+			code[repo] = t.Agent
+		}
+	}
+	p, c, d := resolved[PhasePlan], resolved[PhaseCode], resolved[PhaseDefault]
+	p.Agents, c.Agents, d.Agents = []PhaseAgent{}, []PhaseAgent{}, []PhaseAgent{}
+	for _, repo := range repos {
+		if code[repo] != "" {
+			c.Agents = append(c.Agents, PhaseAgent{repo, code[repo]})
+		}
+		if agent := cmp.Or(plan[repo], code[repo]); agent != "" {
+			p.Agents = append(p.Agents, PhaseAgent{repo, agent})
+		}
+	}
+	if check != nil && check.Agent != "" {
+		d.Agents = append(d.Agents, PhaseAgent{"", check.Agent})
+	}
+	resolved[PhasePlan], resolved[PhaseCode], resolved[PhaseDefault] = p, c, d
+}
+
+// currentOrAll is every task, oldest first: later ones of a repo replace earlier in phaseAgents.
+func currentOrAll(tasks []GoalTask) []GoalTask {
+	out := slices.Clone(tasks)
+	slices.SortFunc(out, func(a, b GoalTask) int { return cmp.Compare(a.ID, b.ID) })
+	return out
 }

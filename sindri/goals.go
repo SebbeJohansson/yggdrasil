@@ -33,9 +33,11 @@ const (
 
 // GoalTask is one of a goal's tasks as the goal shows it.
 type GoalTask struct {
-	ID           int64      `json:"id"`
-	Repo         *string    `json:"repo"`
-	Agent        string     `json:"agent"`
+	ID    int64   `json:"id"`
+	Repo  *string `json:"repo"`
+	Agent string  `json:"agent"`
+	// Kind is plan for a planning agent, whose code agent follows it; code otherwise.
+	Kind         string     `json:"kind"`
 	Status       string     `json:"status"`
 	Label        *string    `json:"label"`
 	Branch       *string    `json:"branch"`
@@ -193,7 +195,7 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 	}
 	byGoal := map[int64][]GoalTask{}
 	for _, view := range w.TaskViews(linked) {
-		task := GoalTask{ID: view.ID, Repo: view.Project, Agent: view.Agent, Status: view.Status, Label: view.Label, Branch: view.Branch,
+		task := GoalTask{ID: view.ID, Repo: view.Project, Agent: view.Agent, Kind: view.Kind, Status: view.Status, Label: view.Label, Branch: view.Branch,
 			Merged: view.Merged, LastActivity: view.LastActivity, Result: view.Result, Scheduled: view.Task.Scheduled,
 			StartedAt: view.Task.At, MergedAt: view.MergedAt}
 		if view.Status == "no-changes" {
@@ -221,6 +223,7 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 			view.Next.Text = "Starts tonight"
 		}
 		w.gateView(&view)
+		phaseAgents(view.Resolved, tasks, view.Check)
 		if ship, _ := w.Store.Ship(goal.ID); ship != nil {
 			view.Ship = ship
 			if next, ok := shipNext(ship); ok && goal.ClosedAt == nil {
@@ -394,6 +397,11 @@ func (w *Work) startPartsOn(goal *Goal, repos []string, lane string) ([]Started,
 	request := CodeRequest{Session: goal.Session, Prompt: strings.Join(parts, "\n\n"), Name: ShortTask(goal.Title, 50), Projects: repos, GoalID: &goal.ID, Goal: goal.Title}
 	w.laneRequest(goal, lane, &request)
 	request.Model = w.goalModel(goal, PhaseCode)
+	if plan := w.goalModel(goal, PhasePlan); plan != request.Model {
+		request.PlanModel, request.PlanSeparate = plan, true
+	} else {
+		w.logf("model: goal %d plans and codes in one agent", goal.ID)
+	}
 	handed := w.Code(request, nil)
 	w.record(goal.Session, request.Goal, &handed)
 	var failed []string
