@@ -1520,10 +1520,12 @@ func (m *Manager) RemoveWorktree(id string, force bool) (string, error) {
 }
 
 // RemoveIfEmpty removes an agent's worktree and branch when the branch holds
-// no work; false, and nothing touched, when it does or the agent is busy.
+// no work; false, and nothing touched, when it does, when its work already
+// merged (the branch then matches its base but did change something), or
+// the agent is busy.
 func (m *Manager) RemoveIfEmpty(id string) (bool, error) {
 	removed, err := m.withWorktree(id, true, func(a *Agent) (any, error) {
-		if !a.Worktree.IsEmpty() {
+		if a.Worktree.Merged != nil || !a.Worktree.IsEmpty() {
 			return false, nil
 		}
 		_, err := a.Worktree.Remove(false)

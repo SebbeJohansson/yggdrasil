@@ -203,6 +203,26 @@ func TestAGoalPartThatChangedNothingLosesItsWorktreeWhenItFinishes(t *testing.T)
 	}
 }
 
+func TestAGoalPartWhoseWorkMergedKeepsItsWorktreeWhenItFinishes(t *testing.T) {
+	w, _ := newWork(t)
+	goal, _ := w.Store.AddGoal("Change something", []string{"demo"}, "manual", "", "goal-1")
+	started, _, err := w.StartGoal(goal.ID, nil)
+	if err != nil || len(started) != 1 {
+		t.Fatalf("got %+v %v", started, err)
+	}
+	a := waitFor(t, w.Agents, started[0].AgentID, func(a *Agent) bool { return a.Status == Waiting })
+	commitIn(t, a.Worktree.Path, "work.txt")
+	if _, err := w.Agents.Merge(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	merged := must2(w.Agents.Get(a.ID))
+	snap := snapshot{agent: *merged, turnDone: true}
+	snap.agent.LastText = "Moved the issues to Done."
+	if w.removeIfNoChanges(&snap) || !exists(merged.Worktree.Path) || !merged.Worktree.branchExists() {
+		t.Fatalf("removed the worktree of a part whose work merged")
+	}
+}
+
 func TestAnAgentStoppedMidWorkKeepsItsWorktree(t *testing.T) {
 	w, _ := newWork(t)
 	for _, snap := range []snapshot{
