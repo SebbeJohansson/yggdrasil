@@ -1995,7 +1995,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
   /v1/goals/{id}/images:
     post:
-      summary: A picture for the goal. design is how it should look; current is how it looks now.
+      summary: A file for the goal. For a picture, design is how it should look and current is how it looks now; any other file is context.
       parameters: [{ $ref: "#/components/parameters/GoalID" }]
       requestBody:
         required: true
@@ -2006,8 +2006,8 @@ paths:
               required: [name, data]
               properties:
                 name: { type: string }
-                data: { type: string, description: Base64, png, jpg, gif or webp, at most 10 MB. }
-                kind: { type: string, enum: [design, current] }
+                data: { type: string, description: Base64, any file at most 10 MB. }
+                kind: { type: string, enum: [design, current, context], description: Defaults to design for a png, jpg, gif or webp picture and to context for any other file. }
                 note: { type: string, maxLength: 500 }
       responses:
         "201": { $ref: "#/components/responses/GoalImage" }
@@ -2019,7 +2019,7 @@ paths:
       summary: The picture's bytes.
       parameters: [{ $ref: "#/components/parameters/GoalID" }, { $ref: "#/components/parameters/ImageID" }]
       responses:
-        "200": { description: The picture., content: { image/png: {} } }
+        "200": { description: The file; a non-picture is sent as an attachment., content: { "*/*": {} } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/Error" }
     patch:
@@ -2032,7 +2032,7 @@ paths:
             schema:
               type: object
               properties:
-                kind: { type: string, enum: [design, current] }
+                kind: { type: string, enum: [design, current, context] }
                 note: { type: string }
       responses:
         "200": { $ref: "#/components/responses/GoalImage" }
@@ -2347,7 +2347,7 @@ components:
         at: { type: integer }
         name: { type: string }
         mediaType: { type: string }
-        kind: { type: string, enum: [design, current] }
+        kind: { type: string, enum: [design, current, context] }
         note: { type: string }
         bytes: { type: integer }
     GoalModels:

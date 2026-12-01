@@ -13,7 +13,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"mime"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -295,7 +297,7 @@ func (w *Work) CloseGoal(id int64) ([]ClosedBranch, error) {
 	return branches, w.Store.SetGoalClosed(id, true)
 }
 
-var kindText = map[string]string{"design": "design, not built yet: how it should look", "current": "how it looks now"}
+var kindText = map[string]string{"design": "design, not built yet: how it should look", "current": "how it looks now", "context": "background file for the goal"}
 
 // StartGoal starts one coding agent per repo that has none yet, all on one
 // branch name, with the goal's pictures where they may read them.
@@ -384,7 +386,7 @@ func (w *Work) startPartsOn(goal *Goal, repos []string, lane string) ([]Started,
 		parts = append(parts, "Context (background for the goal, not the goal itself):\n"+goal.Context)
 	}
 	if lines := w.goalPictureLines(goal); len(lines) > 0 {
-		parts = append(parts, "Pictures for this goal. Read each one with the Read tool before you start:\n"+strings.Join(lines, "\n"))
+		parts = append(parts, "Files for this goal (pictures and other context). Read each one with the Read tool before you start:\n"+strings.Join(lines, "\n"))
 	}
 	if brief := SelfRepairBrief(goal); brief != "" {
 
@@ -841,6 +843,11 @@ func (w *Work) MountWork(p *part.Part) {
 			return
 		}
 		rw.Header().Set("Content-Type", kind)
+		if !strings.HasPrefix(kind, "image/") {
+			// A file is never shown in the page it is served from.
+			rw.Header().Set("Content-Disposition", "attachment")
+			rw.Header().Set("X-Content-Type-Options", "nosniff")
+		}
 		_, _ = rw.Write(data)
 	})
 	p.Handle("PATCH /v1/goals/{id}/images/{imageId}", w.patchImage)
@@ -1180,6 +1187,8 @@ func (w *Work) candidates(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var goalImageKinds = map[string]bool{"design": true, "current": true, "context": true}
+
 var imageMediaTypes = map[string]string{"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 func (w *Work) addImage(rw http.ResponseWriter, r *http.Request) {
@@ -1200,22 +1209,30 @@ func (w *Work) addImage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mediaType := imageMediaTypes[strings.ToLower(body.Name[strings.LastIndex(body.Name, ".")+1:])]
+	isImage := mediaType != ""
+	if !isImage {
+		// Any other file is background context for the agents.
+		if mediaType = mime.TypeByExtension(strings.ToLower(filepath.Ext(body.Name))); mediaType == "" {
+			mediaType = "application/octet-stream"
+		}
+	}
 	data, err := base64.StdEncoding.DecodeString(body.Data)
 	kind := body.Kind
 	if kind == "" {
-		kind = "design"
+		kind = "context"
+		if isImage {
+			kind = "design"
+		}
 	}
 	switch {
 	case strings.TrimSpace(body.Name) == "" || len(body.Name) > 200:
 		part.Error(rw, http.StatusBadRequest, "`name` must be the file name")
-	case mediaType == "":
-		part.Error(rw, http.StatusBadRequest, "only png, jpg, gif and webp pictures")
 	case err != nil || len(data) == 0:
 		part.Error(rw, http.StatusBadRequest, "`data` must be the picture in base64")
 	case len(data) > MaxGoalImageBytes:
 		part.Error(rw, http.StatusBadRequest, body.Name+" is over 10 MB")
-	case kind != "design" && kind != "current":
-		part.Error(rw, http.StatusBadRequest, "`kind` must be `design` or `current`")
+	case !goalImageKinds[kind]:
+		part.Error(rw, http.StatusBadRequest, "`kind` must be `design`, `current` or `context`")
 	case len(body.Note) > 500:
 		part.Error(rw, http.StatusBadRequest, "`note` must be at most 500 characters")
 	default:
@@ -1243,8 +1260,8 @@ func (w *Work) patchImage(rw http.ResponseWriter, r *http.Request) {
 		part.Error(rw, http.StatusBadRequest, "send `kind` and/or `note`")
 		return
 	}
-	if body.Kind != nil && *body.Kind != "design" && *body.Kind != "current" {
-		part.Error(rw, http.StatusBadRequest, "`kind` must be `design` or `current`")
+	if body.Kind != nil && !goalImageKinds[*body.Kind] {
+		part.Error(rw, http.StatusBadRequest, "`kind` must be `design`, `current` or `context`")
 		return
 	}
 	updated, err := w.Store.UpdateGoalImage(goal, image, body.Kind, body.Note)
