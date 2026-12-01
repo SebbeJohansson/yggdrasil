@@ -94,6 +94,9 @@ func (s *Sindri) Mount(p *part.Part) {
 		}
 		answer(w)(review, err)
 	})
+	p.Handle("GET /v1/agents/{id}/screenshots", func(w http.ResponseWriter, r *http.Request) {
+		answer(w)(s.Agents.Screenshots(r.PathValue("id")))
+	})
 	p.Handle("GET /v1/agents/{id}/screenshots/{name}", s.screenshot)
 	p.Handle("GET /v1/agents/{id}/checks", func(w http.ResponseWriter, r *http.Request) {
 		answer(w)(s.Agents.Checks(r.PathValue("id")))

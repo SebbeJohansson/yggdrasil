@@ -490,6 +490,18 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/agents/{id}/screenshots:
+    get:
+      summary: The agent's screenshots, each with its view and whether it is the base branch's before picture. Kept after its worktree is removed, until the agent is dismissed.
+      parameters: [{ $ref: "#/components/parameters/ID" }]
+      responses:
+        "200":
+          description: The pictures, in name order.
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/agents/{id}/screenshots/{name}:
     get:
       summary: A screenshot of the branch's changes, taken by an agent started when a turn ends.

@@ -245,6 +245,33 @@ func TestScreenshotsStoppedByARestartAreTakenAgain(t *testing.T) {
 	}
 }
 
+func TestScreenshotsAreListedWithoutTheWorktree(t *testing.T) {
+	m, _ := setup(t)
+	a, err := m.Start(StartRequest{Cwd: "demo", Prompt: "Leave it as it is"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := m.shotDir(a.ID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"home-desktop.png", "home-desktop.before.png", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shots, err := m.Screenshots(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(shots) != 2 || shots[0].View != "home-desktop" || !shots[0].Before || shots[1].Before {
+		t.Fatalf("got %+v, want the before and after picture of home-desktop", shots)
+	}
+	if _, err := m.Screenshots("nobody"); err == nil {
+		t.Fatal("an unknown agent should have no screenshots")
+	}
+}
+
 func TestShowsOnScreen(t *testing.T) {
 	if !ShowsOnScreen([]string{"app/pages/a.vue"}) || !ShowsOnScreen([]string{"x/style.css"}) {
 		t.Fatal("ui files should show")

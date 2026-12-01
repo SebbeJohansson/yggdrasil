@@ -1456,6 +1456,15 @@ func (m *Manager) Review(id, commit string) (any, error) {
 	})
 }
 
+// Screenshots is an agent's pictures, kept until the agent is dismissed: read
+// even once its worktree is gone, which its review is not.
+func (m *Manager) Screenshots(id string) ([]Screenshot, error) {
+	if _, err := m.Get(id); err != nil {
+		return nil, err
+	}
+	return ListScreenshots(m.shotDir(id), id), nil
+}
+
 // Screenshot is one of an agent's pictures.
 func (m *Manager) Screenshot(id, name string) ([]byte, string, error) {
 	if _, err := m.Get(id); err != nil {
