@@ -268,3 +268,17 @@ func TestAPartMergedAsCheckedIsNotCheckedAgain(t *testing.T) {
 		t.Fatalf("got %d calls, %+v", len(*calls), check)
 	}
 }
+
+func TestAClosedGoalStillNamesItsCheckingAgent(t *testing.T) {
+	w, goal, _, _ := checkedGoal(t, passing, false)
+	verifyTick(t, w)
+	verifyTick(t, w)
+	check := must2(w.Store.GoalCheck(goal.ID))
+	if _, err := w.CloseGoal(goal.ID); err != nil {
+		t.Fatal(err)
+	}
+	view := must2(w.goalView(goal.ID))
+	if view.State != "closed" || view.Check == nil || view.Check.Agent == "" || view.Check.Agent != check.Agent {
+		t.Fatalf("the closed goal lost its checking agent: %s %+v", view.State, view.Check)
+	}
+}

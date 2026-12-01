@@ -223,6 +223,10 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 			view.Next.Text = "Starts tonight"
 		}
 		w.gateView(&view)
+		if view.Check == nil {
+			// Closed, merged or branchless goals keep their last check, so its agent can still be read.
+			view.Check, _ = w.Store.GoalCheck(goal.ID)
+		}
 		phaseAgents(view.Resolved, tasks, view.Check)
 		if ship, _ := w.Store.Ship(goal.ID); ship != nil {
 			view.Ship = ship

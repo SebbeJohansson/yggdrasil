@@ -2480,7 +2480,7 @@ components:
         state: { type: string, enum: [checking, passed, failed, needs-you], description: "failed: sent back to the parts, and checked again once they are done. needs-you: out of rounds, or no verdict to act on." }
         round: { type: integer, description: How many checks have failed. }
         signature: { type: string, description: The parts' heads the verdict is about; a new commit makes it stale. }
-        agent: { type: string }
+        agent: { type: string, description: "The checking agent; read it like any agent (GET /v1/agents/{id}). Stays on the goal after the check, also once the goal is merged or closed." }
         startedAt: { type: integer }
         endedAt: { type: integer }
         note: { type: string }
