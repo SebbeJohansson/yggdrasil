@@ -241,7 +241,11 @@ func (s *Sindri) agent(step func(id string) (*Agent, error)) http.HandlerFunc {
 }
 
 func (s *Sindri) list(w http.ResponseWriter, _ *http.Request) {
-	agents := s.Agents.List()
+	s.Agents.mu.Lock()
+	agents := s.Agents.listLocked()
+	want := wantedLocked(agents...)
+	s.Agents.mu.Unlock()
+	warmFacts(want)
 	summaries := make([]map[string]any, len(agents))
 	s.Agents.mu.Lock()
 	for i, a := range agents {
@@ -296,11 +300,16 @@ func only(handler http.HandlerFunc, parts ...string) http.HandlerFunc {
 }
 
 func (s *Sindri) get(w http.ResponseWriter, r *http.Request) {
-	a, err := s.Agents.Get(r.PathValue("id"))
+	s.Agents.mu.Lock()
+	a, err := s.Agents.getLocked(r.PathValue("id"))
 	if err != nil {
+		s.Agents.mu.Unlock()
 		fail(w, err)
 		return
 	}
+	want := wantedLocked(a)
+	s.Agents.mu.Unlock()
+	warmFacts(want)
 	s.Agents.mu.Lock()
 	defer s.Agents.mu.Unlock()
 	full := Summarise(a)

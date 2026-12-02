@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Agent statuses.
@@ -435,9 +436,31 @@ var notDone = regexp.MustCompile(`(?im)^[\s*_-]*not done:`)
 // or name a piece of its task it could not do.
 // Quoted text is left out: a quoted "What do you want done?" names text, it asks nothing.
 func (a *Agent) AsksForReply() bool {
+	if (a.Status != Waiting && a.Status != Done) || a.LastText == "" {
+		return false
+	}
+	asked.Lock()
+	answer, ok := asked.by[a.LastText]
+	asked.Unlock()
+	if ok {
+		return answer
+	}
 	text := quoted.ReplaceAllString(a.LastText, `""`)
-	return (a.Status == Waiting || a.Status == Done) && a.LastText != "" && (asks.MatchString(text) || notDone.MatchString(text))
+	answer = asks.MatchString(text) || notDone.MatchString(text)
+	asked.Lock()
+	if len(asked.by) >= 4096 {
+		clear(asked.by)
+	}
+	asked.by[a.LastText] = answer
+	asked.Unlock()
+	return answer
 }
+
+// asked is what AsksForReply found in each last message, as every listing asks again.
+var asked = struct {
+	sync.Mutex
+	by map[string]bool
+}{by: map[string]bool{}}
 
 // quoted is text in straight, curly or backtick quotes on one line.
 var quoted = regexp.MustCompile("\"[^\"\n]*\"|“[^”\n]*”|`[^`\n]*`")
