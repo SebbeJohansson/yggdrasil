@@ -1446,17 +1446,38 @@ func (m *Manager) withWorktree(id string, changes bool, step func(a *Agent) (any
 	return result, err
 }
 
-// Review is an agent's branch, with its screenshots.
+// Review is an agent's branch, with its screenshots. It reads git without
+// the manager's lock, on a copy of the worktree, so a review neither waits
+// for other agents' calls nor holds them up.
 func (m *Manager) Review(id, commit string) (any, error) {
-	return m.withWorktree(id, false, func(a *Agent) (any, error) {
-		review, err := a.Worktree.ReviewOf(commit)
-		if err != nil {
-			return nil, err
-		}
-		review.Screenshots = ListScreenshots(m.shotDir(id), id)
-		review.describe(a)
-		return review, nil
-	})
+	m.mu.Lock()
+	a, err := m.getLocked(id)
+	if err == nil && a.Worktree == nil {
+		err = httpErr(400, "this agent did not work in a worktree, so there is no branch to review")
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+	w := *a.Worktree
+	m.mu.Unlock()
+	was := w.Base
+	w.Base = landingOf(w).base
+	review, err := w.ReviewOf(commit)
+	if reviewErr, ok := err.(*ReviewError); ok {
+		return nil, httpErr(409, "%s", reviewErr.Message)
+	}
+	if err != nil {
+		return nil, err
+	}
+	review.Screenshots = ListScreenshots(m.shotDir(id), id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a.Worktree != nil && a.Worktree.Base == was {
+		a.Worktree.Base = w.Base
+	}
+	review.describe(a)
+	return review, nil
 }
 
 // Screenshots is an agent's pictures, kept until the agent is dismissed: read
