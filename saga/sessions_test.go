@@ -22,6 +22,33 @@ type fakeSindri struct {
 	activity int64
 	calls    []string
 	down     bool
+	// goals is what GET /v1/goals answers; nil answers the default three.
+	goals []map[string]any
+	// noGoals answers GET /v1/goals with 404, as a Sindri without goals would.
+	noGoals bool
+}
+
+// defaultGoals: one running, one merged three days ago, one closed a month ago.
+var goalsNow = time.Now().UnixMilli()
+
+func defaultGoals(activity int64) []map[string]any {
+	now := goalsNow
+	day := int64(24 * 60 * 60 * 1000)
+	return []map[string]any{
+		{"id": 1, "at": now - 2*day, "title": "Old idea", "repos": []string{"app"}, "state": "closed", "closedAt": now - 30*day,
+			"next": map[string]any{"action": "none", "text": "Closed"}, "tasks": []map[string]any{}},
+		{"id": 2, "at": now - 5*day, "title": "Ship dark mode", "repos": []string{"app"}, "state": "merged",
+			"next":  map[string]any{"action": "none", "text": "Merged"},
+			"tasks": []map[string]any{{"repo": "app", "kind": "code", "status": "done", "branch": "agent/dark", "merged": true, "lastActivity": now - 3*day, "mergedAt": now - 3*day}}},
+		{"id": 3, "at": now - day, "title": "Fix login", "repos": []string{"app", "api"}, "state": "running",
+			"next": map[string]any{"action": "none", "text": "Agents are working on api"},
+			"tasks": []map[string]any{
+				{"repo": "app", "kind": "code", "status": "done", "branch": "agent/login", "merged": false, "lastActivity": activity, "result": "Fixed the redirect"},
+				{"repo": "api", "kind": "code", "status": "running", "branch": nil, "merged": false, "lastActivity": activity},
+			},
+			"check": map[string]any{"state": "failed", "round": 1, "endedAt": 50, "verdict": map[string]any{"pass": false}},
+			"ship":  map[string]any{"state": "watching", "updatedAt": 60, "parts": []map[string]any{{"repo": "app", "url": "https://github.com/me/app/pull/7", "ci": "pending"}}}},
+	}
 }
 
 func (f *fakeSindri) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +80,16 @@ func (f *fakeSindri) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"sessions": []map[string]any{
 			{"id": "session_C1", "at": 1, "cwd": "/home/me/projects/app", "task": "Write docs", "url": "https://claude.ai/code/session_C1"},
 		}})
+	case "GET /v1/goals":
+		if f.noGoals {
+			http.Error(w, `{"error":"no such route"}`, http.StatusNotFound)
+			return
+		}
+		goals := f.goals
+		if goals == nil {
+			goals = defaultGoals(f.activity)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"goals": goals})
 	case "GET /v1/projects":
 		json.NewEncoder(w).Encode([]map[string]any{{"name": "app", "path": "/home/me/projects/app", "branch": "main", "docs": false}})
 	case "POST /v1/sessions/herdr/w1:p1/prompt", "POST /v1/cloud/session_C1/message":
@@ -362,5 +399,78 @@ func TestStatusSaysWhatIsSynced(t *testing.T) {
 	}
 	if status.Alerts || !status.Sessions || len(status.DriveFrom) != 2 {
 		t.Fatalf("status %+v", status)
+	}
+}
+
+func TestALaptopsGoalsShowOnTheDesktop(t *testing.T) {
+	f := newFixture(t)
+	l, sindri := laptop(t, f, "desktop")
+	syncOf(t, l)
+	// Only the agents' activity moved: nothing new to tell.
+	sindri.mu.Lock()
+	sindri.activity = 300
+	sindri.mu.Unlock()
+	syncOf(t, l)
+	if sent := f.laptopSent(kindSessions); len(sent) != 1 {
+		t.Fatalf("the laptop sent %d session lists", len(sent))
+	}
+
+	f.sync()
+	server := desktopServer(t, f)
+	var answer sessionsAnswer
+	do(t, server, ownerToken, "GET", "/v1/sessions", "", &answer)
+	if len(answer.Devices) != 1 {
+		t.Fatalf("devices %+v", answer.Devices)
+	}
+	goals := answer.Devices[0].Sessions.Goals
+	// The goal closed a month ago is left out; the open one comes first.
+	if len(goals) != 2 || goals[0].ID != 3 || goals[1].ID != 2 {
+		t.Fatalf("goals %+v", goals)
+	}
+	running := goals[0]
+	if running.State != "running" || running.Next.Text != "Agents are working on api" || len(running.Parts) != 2 {
+		t.Fatalf("the running goal %+v", running)
+	}
+	if p := running.Parts[0]; p.Repo != "app" || p.Branch != "agent/login" || p.Result != "Fixed the redirect" {
+		t.Fatalf("its app part %+v", p)
+	}
+	if running.Check == nil || running.Check.Pass == nil || *running.Check.Pass || running.Check.Round != 1 {
+		t.Fatalf("its check %+v", running.Check)
+	}
+	if running.Ship == nil || len(running.Ship.Parts) != 1 || running.Ship.Parts[0].URL == "" {
+		t.Fatalf("its ship %+v", running.Ship)
+	}
+
+	// A goal's state changing goes again at once.
+	sindri.mu.Lock()
+	changed := defaultGoals(300)
+	changed[2]["state"] = "needs-you"
+	changed[2]["next"] = map[string]any{"action": "answer", "text": "Answer the api agent", "repo": "api"}
+	sindri.goals = changed
+	sindri.mu.Unlock()
+	syncOf(t, l)
+	if sent := f.laptopSent(kindSessions); len(sent) != 2 {
+		t.Fatalf("a goal needing you was not sent: %d session lists", len(sent))
+	}
+	f.sync()
+	do(t, server, ownerToken, "GET", "/v1/sessions", "", &answer)
+	if g := answer.Devices[0].Sessions.Goals[0]; g.State != "needs-you" || g.Next.Action != "answer" {
+		t.Fatalf("the goal after it changed %+v", g)
+	}
+}
+
+func TestSessionsStillGoWhenGoalsCantBeRead(t *testing.T) {
+	f := newFixture(t)
+	l, sindri := laptop(t, f)
+	sindri.noGoals = true
+	syncOf(t, l)
+	sent := f.laptopSent(kindSessions)
+	if len(sent) != 1 {
+		t.Fatalf("the laptop sent %d session lists", len(sent))
+	}
+	var body DeviceSessions
+	json.Unmarshal(sent[0], &body)
+	if len(body.Sessions) != 2 || body.Goals == nil || len(body.Goals) != 0 || body.Errors["goals"] == "" {
+		t.Fatalf("body %+v", body)
 	}
 }

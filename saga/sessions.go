@@ -121,6 +121,9 @@ type DeviceSessions struct {
 	Sessions []RemoteSession `json:"sessions"`
 	Cloud    []RemoteCloud   `json:"cloud"`
 	Projects []RemoteProject `json:"projects"`
+	// Goals is this machine's goals (goals.go): every open one and those
+	// finished in the last week. Absent from a device whose Sága is older.
+	Goals []RemoteGoal `json:"goals"`
 	// DriveFrom is the devices whose requests this one carries out.
 	DriveFrom []string `json:"driveFrom"`
 	// Herdr says whether sessions here can be typed into, resumed and brought home.
@@ -134,6 +137,20 @@ func (d DeviceSessions) fingerprint() string {
 	for i := range d.Sessions {
 		d.Sessions[i].LastActivity = 0
 	}
+	// A goal's activity moves while its agents work: its state, next step,
+	// check and ship say what changed.
+	goals := make([]RemoteGoal, len(d.Goals))
+	for i, g := range d.Goals {
+		g.LastActivity = 0
+		parts := make([]RemoteGoalPart, len(g.Parts))
+		for j, p := range g.Parts {
+			p.LastActivity = 0
+			parts[j] = p
+		}
+		g.Parts = parts
+		goals[i] = g
+	}
+	d.Goals = goals
 	data, _ := json.Marshal(d)
 	return string(data)
 }
@@ -216,7 +233,7 @@ type sindriSessions struct {
 // readSessions is this machine's sessions as they go to Mímir.
 func (s *Saga) readSessions(ctx context.Context) (DeviceSessions, error) {
 	out := DeviceSessions{At: s.now().UnixMilli(), Sessions: []RemoteSession{}, Cloud: []RemoteCloud{}, Projects: []RemoteProject{},
-		DriveFrom: s.DriveFrom, Errors: map[string]string{}}
+		Goals: []RemoteGoal{}, DriveFrom: s.DriveFrom, Errors: map[string]string{}}
 	if out.DriveFrom == nil {
 		out.DriveFrom = []string{}
 	}
@@ -285,6 +302,11 @@ func (s *Saga) readSessions(ctx context.Context) (DeviceSessions, error) {
 		out.Errors["projects"] = err.Error()
 	} else if projects != nil {
 		out.Projects = projects
+	}
+	if goals, err := s.readGoals(ctx); err != nil {
+		out.Errors["goals"] = err.Error()
+	} else {
+		out.Goals = goals
 	}
 	if len(out.Errors) == 0 {
 		out.Errors = nil
