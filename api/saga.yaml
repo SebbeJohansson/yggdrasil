@@ -30,6 +30,7 @@ info:
     - Send this machine's coding sessions, read from its Sindri, to Mímir as
       `sindri.sessions` whenever they change, and at least every 5 minutes.
     - Keep each other device's newest `sindri.sessions`, and list them.
+      Its goals go along, so how a goal goes can be seen from any device.
     - A thing asked of another device's session goes to Mímir as a request
       (`sindri.session.prompt|choose|resume`, `sindri.cloud.start|message|teleport`)
       with that device as `origin`. Only the origin carries it out, through
@@ -190,6 +191,10 @@ components:
         projects:
           type: array
           items: { type: object, required: [name, path], properties: { name: { type: string }, path: { type: string } } }
+        goals:
+          type: array
+          description: "The device's goals in its Sindri: every open one and those merged or closed in the last week, open first, at most 40. Absent from a device whose Sága is older."
+          items: { $ref: "#/components/schemas/RemoteGoal" }
         sessions:
           type: array
           items:
@@ -231,6 +236,64 @@ components:
               lastSentAt: { type: integer }
               lastError: { type: string }
               teleportedAt: { type: integer }
+    RemoteGoal:
+      type: object
+      required: [id, at, title, repos, state, next, lastActivity, parts]
+      properties:
+        id: { type: integer, description: Its id in that device's Sindri. }
+        at: { type: integer }
+        title: { type: string }
+        repos: { type: array, items: { type: string } }
+        state: { type: string, description: "draft, running, needs-you, done, merged or closed." }
+        next:
+          type: object
+          required: [action]
+          properties:
+            action: { type: string, description: "start, resume, answer, review or none." }
+            text: { type: string }
+            repo: { type: string }
+        closedAt: { type: integer }
+        night: { type: boolean, description: Whether it starts on its own tonight. }
+        lastActivity: { type: integer, description: The latest of its parts' activity, its check and its ship. }
+        parts:
+          type: array
+          items:
+            type: object
+            required: [status, lastActivity]
+            properties:
+              repo: { type: string }
+              kind: { type: string, description: plan or code. }
+              status: { type: string }
+              branch: { type: string }
+              merged: { type: boolean }
+              lastActivity: { type: integer }
+              result: { type: string, description: What its agent said it did, cut to 300 characters. }
+        check:
+          type: object
+          required: [state]
+          properties:
+            state: { type: string }
+            round: { type: integer }
+            pass: { type: boolean }
+            endedAt: { type: integer }
+            note: { type: string }
+        ship:
+          type: object
+          required: [state, parts]
+          properties:
+            state: { type: string }
+            note: { type: string }
+            parts:
+              type: array
+              items:
+                type: object
+                required: [repo]
+                properties:
+                  repo: { type: string }
+                  url: { type: string }
+                  ci: { type: string }
+                  review: { type: string }
+                  merged: { type: boolean }
     Asked:
       type: object
       required: [id, device, kind, request, at, state]
