@@ -267,11 +267,16 @@ With `SINDRI_TOKEN` in `saga.env`, Sága also sends this machine's coding
 sessions (Claude Code's, herdr's panes, the cloud sessions Sindri started,
 and the projects to start one in) to Mímir as `sindri.sessions`, when they
 change and at least every 5 minutes, and keeps every other device's.
-Claude's last words go along, cut to 600 characters.
+Claude's last words go along, cut to 600 characters. So do its goals from
+Sindri (every open one and those merged or closed in the last week, at most
+40): state, next step, each part's status and branch, the last check and the
+pull requests being shipped. Any device can then see how a goal goes, even
+when the machine running it is out of reach. They are there to look at;
+starting, answering or shipping a goal stays with that machine's Sindri.
 
 | Route | Who | What it does |
 | --- | --- | --- |
-| `GET /v1/sessions` | anyone | `{ device, devices, asked }`: each other device's sessions with when it was last heard from and whether it takes this machine's requests (`drivable`), and what you asked in the last day (`waiting`, `done`, `failed`) |
+| `GET /v1/sessions` | anyone | `{ device, devices, asked }`: each other device's sessions, projects and goals with when it was last heard from and whether it takes this machine's requests (`drivable`), and what you asked in the last day (`waiting`, `done`, `failed`) |
 | `POST /v1/sessions/{device}/requests` | owner | `{ kind, … }`: ask a thing of another device's session. `session.prompt` (session, text) and `session.choose` (session, question, key, label) need the session in a herdr pane there; `session.resume` (session, cwd); `session.start` (cwd, task): Claude on that device itself, in a herdr pane in the project, starting on the task; `cloud.start` (cwd, task), `cloud.message` (session, text), `cloud.teleport` (session) |
 
 Only the device that owns a session carries a request out, through its own
