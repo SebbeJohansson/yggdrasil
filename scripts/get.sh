@@ -14,6 +14,8 @@
 #   --tailscale            publish the parts on your tailnet (docs/tailscale.md)
 #   --work                 a work machine: never on the tailnet, never shares
 #                          with personal machines (docs/tailscale.md)
+#   --origin URL           another place you open the dashboard from, such as
+#                          a reverse proxy (https://ygg.example.com); remembered
 #
 # It downloads the bundle for this machine (amd64 or arm64) and the
 # release's SHA256SUMS, checks the one against the other, unpacks the bundle
@@ -38,7 +40,9 @@ while [ $# -gt 0 ]; do
 	--home) home="${2:-}"; shift 2 ;;
 	--work) extra="$extra --work"; shift ;;
 	--tailscale) extra="$extra --tailscale"; shift ;;
-	-h | --help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
+	--origin) extra="$extra --origin ${2:-}"; shift 2 ;;
+	--origin=*) extra="$extra $1"; shift ;;
+	-h | --help) sed -n '2,22p' "$0" 2>/dev/null || true; exit 0 ;;
 	*) die "unknown argument $1 (try --profile dev|full [--version v0.1.0] [--from-checkout DIR])" ;;
 	esac
 done
