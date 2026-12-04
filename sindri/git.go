@@ -725,78 +725,7 @@ func findCommit(commits []Commit, hash, branch string) (*Commit, error) {
 }
 
 // ReviewOf is the branch's commits, files and diff, or one commit's.
-func (w *Worktree) ReviewOf(commitHash string) (*Review, error) {
-	review := &Review{Repo: w.Repo, Path: w.Path, Branch: w.Branch, Base: w.Base, BaseCommit: w.BaseCommit,
-		WorktreeExists: exists(w.Path), Conflicts: []string{}, Commits: []Commit{}, Files: []FileChange{}, Uncommitted: w.uncommitted()}
-	review.Checkout.Branch, _ = tryGit(w.Repo, "branch", "--show-current")
-	status, _ := tryGit(w.Repo, "status", "--porcelain", "--untracked-files=no")
-	review.Checkout.Dirty = status != ""
-	if upstream := w.upstream(); upstream != "" {
-		review.Unpushed = &struct {
-			Upstream string `json:"upstream"`
-			Count    int    `json:"count"`
-		}{upstream, count(w.Repo, "rev-list", "--count", upstream+".."+w.Base)}
-	}
-	var spec []string
-	if !w.branchExists() {
-		if w.Merged == nil {
-			review.Unpushed = nil
-			return review, nil
-		}
-		review.Merged = true
-		for _, c := range w.Merged.Commits {
-			c.Merged = true
-			review.Commits = append(review.Commits, c)
-		}
-		commit, err := findCommit(review.Commits, commitHash, w.Branch)
-		if err != nil {
-			return nil, err
-		}
-		review.Commit = commit
-		spec = []string{w.Merged.From, w.Merged.To}
-		if commit != nil {
-			spec = []string{commit.Hash + "^", commit.Hash}
-		}
-	} else {
-		review.BranchExists = true
-		review.Head, _ = tryGit(w.Repo, "rev-parse", "--short", w.Branch)
-		from := w.Base
-		if gitOK(w.Repo, "merge-base", "--is-ancestor", w.BaseCommit, w.Branch) {
-			from = w.BaseCommit
-		}
-		pending := map[string]bool{}
-		for _, c := range w.commitsIn(w.Base + ".." + w.Branch) {
-			pending[c.Hash] = true
-		}
-		for _, c := range w.commitsIn(from + ".." + w.Branch) {
-			c.Merged = !pending[c.Hash]
-			review.Commits = append(review.Commits, c)
-		}
-		// A branch with no commits of its own is an ancestor of base too: that is nothing committed yet, not a merge.
-		review.Merged = len(review.Commits) > 0 && w.isMerged()
-		rangeSpec := w.Base + "..." + w.Branch
-		if review.Merged {
-			rangeSpec = from + "..." + w.Branch
-		} else {
-			review.Conflicts = w.conflicts()
-			review.Behind = count(w.Repo, "rev-list", "--count", w.Branch+".."+w.Base)
-		}
-		commit, err := findCommit(review.Commits, commitHash, w.Branch)
-		if err != nil {
-			return nil, err
-		}
-		review.Commit = commit
-		spec = []string{rangeSpec}
-		if commit != nil {
-			spec = []string{commit.Hash + "^", commit.Hash}
-		}
-	}
-	review.Files = w.numstat(spec...)
-	diff, _ := git(w.Repo, append([]string{"-c", "core.quotepath=false", "diff"}, spec...)...)
-	review.Diff, review.Omitted = fitDiff(diff, DiffMax)
-	review.DiffTruncated = slices.ContainsFunc(review.Omitted, func(o Omitted) bool { return o.Why == "too long" })
-	return review, nil
-}
+// See review_build.go.
 
 // HasUnmergedCommits is whether the branch has work not yet in base.
 func (w *Worktree) HasUnmergedCommits() bool {

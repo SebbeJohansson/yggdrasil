@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"sync"
 
 	"yggdrasil/internal/part"
 )
@@ -48,6 +49,25 @@ type Transcript struct {
 // directory names first, then every project folder, as a session moved
 // between folders is found by the widget.
 func findTranscript(projects, id, dir string) (string, bool) {
+	key := projects + "\x00" + id
+	if path, ok := foundTranscripts.Load(key); ok {
+		if info, err := os.Stat(path.(string)); err == nil && info.Mode().IsRegular() {
+			return path.(string), true
+		}
+		foundTranscripts.Delete(key)
+	}
+	path, ok := lookForTranscript(projects, id, dir)
+	if ok {
+		foundTranscripts.Store(key, path)
+	}
+	return path, ok
+}
+
+// foundTranscripts is where each session's transcript was found, so a reader
+// polling it does not look again; a file gone from there is looked for anew.
+var foundTranscripts sync.Map
+
+func lookForTranscript(projects, id, dir string) (string, bool) {
 	if dir != "" {
 		guess := filepath.Join(projects, EncodeProjectDir(dir), id+".jsonl")
 		if info, err := os.Stat(guess); err == nil && info.Mode().IsRegular() {

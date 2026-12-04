@@ -1441,23 +1441,47 @@ func (m *Manager) withWorktree(id string, changes bool, step func(a *Agent) (any
 	}
 	a.Worktree.Retarget()
 	result, err := step(a)
+	if changes {
+		forgetFacts()
+	}
 	if review, ok := err.(*ReviewError); ok {
 		return nil, httpErr(409, "%s", review.Message)
 	}
 	return result, err
 }
 
-// Review is an agent's branch, with its screenshots.
+// Review is an agent's branch, with its screenshots. It reads git without
+// the manager's lock, on a copy of the worktree, so a review neither waits
+// for other agents' calls nor holds them up.
 func (m *Manager) Review(id, commit string) (any, error) {
-	return m.withWorktree(id, false, func(a *Agent) (any, error) {
-		review, err := a.Worktree.ReviewOf(commit)
-		if err != nil {
-			return nil, err
-		}
-		review.Screenshots = ListScreenshots(m.shotDir(id), id)
-		review.describe(a)
-		return review, nil
-	})
+	m.mu.Lock()
+	a, err := m.getLocked(id)
+	if err == nil && a.Worktree == nil {
+		err = httpErr(400, "this agent did not work in a worktree, so there is no branch to review")
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+	w := *a.Worktree
+	m.mu.Unlock()
+	was := w.Base
+	w.Base = landingOf(w).base
+	review, err := w.ReviewOf(commit)
+	if reviewErr, ok := err.(*ReviewError); ok {
+		return nil, httpErr(409, "%s", reviewErr.Message)
+	}
+	if err != nil {
+		return nil, err
+	}
+	review.Screenshots = ListScreenshots(m.shotDir(id), id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a.Worktree != nil && a.Worktree.Base == was {
+		a.Worktree.Base = w.Base
+	}
+	review.describe(a)
+	return review, nil
 }
 
 // Screenshots is an agent's pictures, kept until the agent is dismissed: read
@@ -1517,6 +1541,7 @@ func (m *Manager) PullRequest(id string, closes func(path string) string) (map[s
 // PushBase pushes the branch an agent's work merged into.
 func (m *Manager) PushBase(id string) (string, error) {
 	done, err := m.withWorktree(id, false, func(a *Agent) (any, error) { return a.Worktree.PushBase() })
+	forgetFacts() // the remote's base moved: a branch may count as merged now
 	if err != nil {
 		return "", err
 	}
@@ -1793,7 +1818,10 @@ type PlacedBranch struct {
 // where the branches it made are.
 func Summarise(a *Agent) map[string]any {
 	var fields map[string]any
-	data, _ := json.Marshal(a)
+	// What is left out is not copied: an agent's log is most of its size.
+	shallow := *a
+	shallow.Log, shallow.AppendSystemPrompt, shallow.Result, shallow.Task, shallow.Branches = nil, "", "", "", nil
+	data, _ := json.Marshal(&shallow)
 	_ = json.Unmarshal(data, &fields)
 	for _, hidden := range []string{"log", "appendSystemPrompt", "result", "task", "branches"} {
 		delete(fields, hidden)
@@ -1811,15 +1839,16 @@ func Summarise(a *Agent) map[string]any {
 		}
 	}
 	if a.Worktree != nil {
-		a.Worktree.Retarget()
-	}
-	if a.Worktree != nil && a.Worktree.IsLanded() {
-		fields["merged"] = true
+		land := landingOf(*a.Worktree)
+		a.Worktree.Base = land.base
+		if land.landed {
+			fields["merged"] = true
+		}
 	}
 	var placed []PlacedBranch
 	for _, b := range a.Branches {
-		if path, merged, ok := BranchPlace(b.Repo, b.Branch); ok {
-			placed = append(placed, PlacedBranch{Repo: b.Repo, Project: filepath.Base(b.Repo), Branch: b.Branch, Path: path, Merged: merged})
+		if place := placingOf(b.Repo, b.Branch); place.ok {
+			placed = append(placed, PlacedBranch{Repo: b.Repo, Project: filepath.Base(b.Repo), Branch: b.Branch, Path: place.path, Merged: place.merged})
 		}
 	}
 	if len(placed) > 0 {
