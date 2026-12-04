@@ -125,9 +125,11 @@ func BuiltIn() []Rule {
 			Action: Action{Kind: "notify", Text: "{from} on {source}: {summary}"}, Deliver: both},
 		{ID: "urgent-message", Name: "Urgent message", On: Trigger{Event: "inbox.arrived", Band: []string{"urgent"}, Direct: &yes},
 			Action: Action{Kind: "notify", Text: "{from} on {source}: {summary}"}, Deliver: both},
-		{ID: "meeting-prep", Name: "Meeting in the next half hour", On: Trigger{Event: "calendar.soon"},
+		// Only work meetings are briefed: the personal (Google) calendar
+		// already reminds you itself, and a brief has nothing to go on there.
+		{ID: "meeting-prep", Name: "Work meeting in the next half hour", On: Trigger{Event: "calendar.soon", Calendar: "work"},
 			Action: Action{Kind: "ask", Text: briefAsk}, Deliver: both, Hold: true},
-		{ID: "meeting-moved", Name: "Meeting moved into the next hour", On: Trigger{Event: "calendar.moved", StartsWithinMinutes: 60},
+		{ID: "meeting-moved", Name: "Work meeting moved into the next hour", On: Trigger{Event: "calendar.moved", Calendar: "work", StartsWithinMinutes: 60},
 			Action: Action{Kind: "ask", Text: briefAsk}, Deliver: both, Hold: true},
 		{ID: "alert-impact", Name: "Critical alert", On: Trigger{Event: "alert.opened", Severity: []string{"critical"}},
 			Action: Action{Kind: "alert-impact"}, Deliver: both},
