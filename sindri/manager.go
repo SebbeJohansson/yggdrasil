@@ -1288,7 +1288,11 @@ func (m *Manager) photographLocked(a *Agent) {
 	if shotsSince(dir, w.HeadTime()) {
 		return // the part took its own pictures of this commit
 	}
-	started, err := m.startLocked(StartRequest{Cwd: w.Path, Label: Clip("screenshots: "+a.Label, 60), Prompt: ScreenshotPrompt(w.Branch, w.Base, dir),
+	task := a.Task
+	if task == "" {
+		task = a.Label
+	}
+	started, err := m.startLocked(StartRequest{Cwd: w.Path, Label: Clip("screenshots: "+a.Label, 60), Prompt: ScreenshotPrompt(w.Branch, w.Base, dir, task),
 		Model: ScreenshotModel, PermissionMode: "auto", NoRemote: true, AllowedTools: []string{"Write(/" + dir + "/**)", "Read(/" + dir + "/**)"},
 		DisallowedTools: []string{"Edit", "Bash(git commit:*)", "Bash(git add:*)", "Bash(git push:*)", "Bash(git checkout:*)", "Bash(git reset:*)"}})
 	if err != nil {

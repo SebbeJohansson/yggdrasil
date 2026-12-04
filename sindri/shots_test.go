@@ -53,3 +53,16 @@ func TestMissingBefore(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestScreenshotPromptNamesTheTask(t *testing.T) {
+	prompt := ScreenshotPrompt("agent/x", "main", "/tmp/shots", "fix the menu on small screens")
+	if !strings.Contains(prompt, `Its task: "fix the menu on small screens"`) {
+		t.Fatalf("the task is missing from the prompt:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "desktop 1440x900 as `<view>-desktop.png` and phone") {
+		t.Fatal("the prompt still asks for both sizes every time")
+	}
+	if strings.Contains(ScreenshotPrompt("agent/x", "main", "/tmp/shots", " "), "Its task") {
+		t.Fatal("an empty task is named")
+	}
+}
