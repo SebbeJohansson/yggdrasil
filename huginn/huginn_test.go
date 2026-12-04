@@ -155,6 +155,20 @@ func TestAMeetingBriefIsAskedOfNornAndHandedToHermodrToHold(t *testing.T) {
 	}
 }
 
+func TestAPersonalMeetingIsNotBriefed(t *testing.T) {
+	now := time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
+	h, fake := newTest(t, now)
+	meeting := map[string]any{"calendar": "personal", "previousStart": now.Add(3 * time.Hour).UnixMilli(),
+		"event": map[string]any{"id": "x", "subject": "Vet", "start": now.Add(20 * time.Minute).UnixMilli(), "end": now.Add(70 * time.Minute).UnixMilli()}}
+	for _, kind := range []string{"calendar.moved", "calendar.soon"} {
+		fired, _ := h.FromNorn(norn(kind, meeting))
+		h.Handle(context.Background(), fired)
+	}
+	if len(fake.asked) != 0 || len(fake.pushed) != 0 {
+		t.Fatalf("asked %q, told %+v", fake.asked, fake.pushed)
+	}
+}
+
 func TestAMeetingBriefAsksWithWhatYouAddedForItsSeries(t *testing.T) {
 	now := time.Date(2026, 11, 16, 10, 0, 0, 0, time.UTC)
 	h, fake := newTest(t, now)

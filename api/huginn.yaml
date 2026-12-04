@@ -30,7 +30,8 @@ info:
       reconnect. An event older than an hour is recorded, not delivered.
     - calendar.soon: a meeting starts within 30 minutes, told once per
       meeting and start. The built-in meeting-prep rule briefs on it, so
-      every meeting gets a brief, not only one just added. The brief names
+      every work meeting gets a brief, not only one just added. Meetings on
+      the personal calendar are not briefed: its own app reminds you. The brief names
       who is invited. When the meeting's series is set to Claude (Norn's
       `/v1/meetings/prep`), a Claude agent writes it, in the Norn
       conversation the dashboard's meeting card reads, and Huginn waits up
