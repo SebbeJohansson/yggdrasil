@@ -12,11 +12,15 @@ Type=forking
 Environment=PATH=%h/.local/bin:%h/.cargo/bin:%h/bin:/usr/local/bin:/usr/bin:/bin
 # A socket left by a herdr that died (a reboot, a crash) refuses connections:
 # take it away, but only when nothing listens on it, so a herdr you started
-# yourself is kept.
-ExecStartPre=/bin/sh -c 's="$${XDG_CONFIG_HOME:-$HOME/.config}/herdr/herdr.sock"; if [ -S "$s" ] && ! ss -xl | grep -qF " $s "; then rm -f -- "$s"; fi; exit 0'
-ExecStart=/usr/bin/env tmux -L herdr new-session -d -s herdr herdr
+# yourself is kept (and nothing is touched without ss to ask). $$ is a $ for
+# the shell: systemd expands $ itself.
+ExecStartPre=/bin/sh -c 's="$${XDG_CONFIG_HOME:-$$HOME/.config}/herdr/herdr.sock"; if command -v ss >/dev/null && [ -S "$$s" ] && ! ss -xl | grep -qF " $$s "; then rm -f -- "$$s"; fi; exit 0'
+# herdr runs in a loop: a client that leaves (ctrl+b q, a crash) is started
+# again at once and attaches to herdr's server, so the agents in its panes
+# keep running; restarting the unit would stop them.
+ExecStart=/usr/bin/env tmux -L herdr new-session -d -s herdr 'while :; do herdr; sleep 2; done'
 ExecStop=/usr/bin/env tmux -L herdr kill-session -t herdr
-# When herdr exits, its tmux session and server go with it: start it again.
+# If tmux itself goes, start it all again.
 Restart=always
 RestartSec=5
 
