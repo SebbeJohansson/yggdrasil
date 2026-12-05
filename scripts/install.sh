@@ -475,6 +475,18 @@ systemctl --user enable $units
 # shellcheck disable=SC2086
 systemctl --user restart $units
 
+# herdr: Sindri starts Claude in its panes (a start from the widget or the
+# phone, /ship). Kept running by ygg-herdr.service when herdr and tmux are
+# here; started if it is down, never restarted, so the agents in its panes
+# live through an install or an upgrade.
+herdr_path="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/bin:/usr/local/bin:/usr/bin:/bin"
+if PATH="$herdr_path" command -v herdr >/dev/null 2>&1 && PATH="$herdr_path" command -v tmux >/dev/null 2>&1; then
+	systemctl --user enable ygg-herdr.service
+	systemctl --user start ygg-herdr.service || echo "  herdr did not start: journalctl --user -u ygg-herdr"
+else
+	echo "  Note: install herdr and tmux, then run this again, to keep herdr running (ygg-herdr.service): Sindri starts Claude in herdr"
+fi
+
 # set_env <name> <value>: name=value in .env, replacing the line that was there.
 set_env() {
 	touch .env

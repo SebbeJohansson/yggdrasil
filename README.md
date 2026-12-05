@@ -467,7 +467,8 @@ Sindri still does the merge through the same gate (Claude's `/ship` never
 merges). If Claude's watch pushes nothing to a failing pull request for 30
 minutes, Sindri takes that part over. `/ship` only starts from a line typed into an interactive session,
 so Sindri opens Claude in a herdr pane in the part's worktree and types
-`/ship <pull request>`. Needed: herdr running, Claude Code 2.1.331 or later,
+`/ship <pull request>`. Needed: herdr running (`ygg-herdr.service` keeps it
+up once herdr and tmux are installed, docs/vps.md), Claude Code 2.1.331 or later,
 `CLAUDE_CODE_DISABLE_SHIP` unset, and a permission mode other than
 `bypassPermissions`. A version on `nativeVersions` goes native at once; with
 `native: auto` a new version is tried once, goes on `nativeBroken` if Claude

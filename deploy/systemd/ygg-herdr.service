@@ -1,0 +1,24 @@
+[Unit]
+Description=herdr: the terminal server Sindri starts Claude in (Yggdrasil)
+# Up before Sindri, so a start from the widget or the phone finds it.
+Before=ygg-sindri.service
+
+[Service]
+# herdr has no headless mode: it runs in a detached tmux session on its own
+# tmux socket (-L herdr), so your own tmux is never touched. Attach with
+# `herdr` (a second client) or `tmux -L herdr attach -t herdr`.
+Type=forking
+# Where herdr and tmux are usually installed; systemd's own PATH has no ~.
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:%h/bin:/usr/local/bin:/usr/bin:/bin
+# A socket left by a herdr that died (a reboot, a crash) refuses connections:
+# take it away, but only when nothing listens on it, so a herdr you started
+# yourself is kept.
+ExecStartPre=/bin/sh -c 's="$${XDG_CONFIG_HOME:-$HOME/.config}/herdr/herdr.sock"; if [ -S "$s" ] && ! ss -xl | grep -qF " $s "; then rm -f -- "$s"; fi; exit 0'
+ExecStart=/usr/bin/env tmux -L herdr new-session -d -s herdr herdr
+ExecStop=/usr/bin/env tmux -L herdr kill-session -t herdr
+# When herdr exits, its tmux session and server go with it: start it again.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

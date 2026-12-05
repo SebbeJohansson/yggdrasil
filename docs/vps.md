@@ -29,6 +29,13 @@ ygg status
 ygg upgrade latest                 # later: the next release
 ```
 
+Sindri starts Claude in herdr panes (a start from the widget or the phone,
+`/ship`). Install herdr and tmux before `install.sh`, and it keeps herdr
+running as `ygg-herdr.service`: herdr in a detached tmux session (its own
+`tmux -L herdr` socket), started at boot with the linger above and again
+whenever it exits. An install or upgrade starts it if it is down and never
+restarts it, so agents in its panes keep running. Attach with `herdr`.
+
 A VPS that ran from a checkout adds `--from-checkout <its folder>`, which
 stops it and moves its data into the install (releases.md).
 
