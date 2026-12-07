@@ -136,6 +136,12 @@ func TestYourOwnBlocksKeepTimeBusyButDoNotMakeADayHeavy(t *testing.T) {
 	if got := blocksOf(tuesday); got != "" {
 		t.Errorf("blocks %s", got)
 	}
+	// Outlook names you as organizer of your own blocks.
+	named := own(9, 17)
+	named.Organizer = "Me"
+	if WeaveMeeting(named) {
+		t.Errorf("a solo block you organize, with your name as organizer, is not a meeting")
+	}
 	// A block with someone invited is a meeting.
 	invited := own(9, 17)
 	invited.Attendees = []string{"Anna"}

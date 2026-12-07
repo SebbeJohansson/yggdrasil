@@ -232,7 +232,8 @@ func ownBlock(event CalendarEvent) bool {
 	default:
 		return false
 	}
-	return event.Organizer == "" && len(event.Attendees) == 0 && len(event.Rooms) == 0 && !event.Online && event.Join == ""
+	// Graph names you as organizer of your own events; Response says so.
+	return (event.Organizer == "" || event.Response == "organizer") && len(event.Attendees) == 0 && len(event.Rooms) == 0 && !event.Online && event.Join == ""
 }
 
 // roundUp is t moved up to the next quarter hour.
