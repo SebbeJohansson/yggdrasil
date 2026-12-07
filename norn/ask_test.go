@@ -471,3 +471,20 @@ func TestNeedsYouListsAFailedRelease(t *testing.T) {
 		t.Fatalf("got %+v", needs)
 	}
 }
+
+// A coding question hands over no inbox and no sessions, even when a word in
+// it is a sender's name; asking about them in so many words still does.
+func TestAHandOverCarriesOnlyTheBackgroundItIsAbout(t *testing.T) {
+	inbox := []string{"[urgent] Microsoft Azure in Security alert: a new sign-in"}
+	sessions := []OwnSession{{Title: "Refactor the DM titles", Project: "my-widget"}}
+	gotInbox, gotSessions := HandoverContext("Which of our local projects on Azure SQL fit Azure Table Storage, and how much work is each?", inbox, sessions)
+	if gotInbox != nil || gotSessions != nil {
+		t.Errorf("a coding question got inbox %v and sessions %v", gotInbox, gotSessions)
+	}
+	if gotInbox, _ := HandoverContext("Anything urgent in my inbox about Azure?", inbox, sessions); gotInbox == nil {
+		t.Error("an inbox question lost the inbox")
+	}
+	if _, gotSessions := HandoverContext("What was I working on in my Claude Code sessions yesterday?", inbox, sessions); gotSessions == nil {
+		t.Error("a sessions question lost the sessions")
+	}
+}

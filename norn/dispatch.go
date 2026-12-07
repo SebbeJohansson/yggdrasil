@@ -684,6 +684,22 @@ func OverviewAnswer(agents []Agent, sessions []OwnSession, now time.Time) string
 	return strings.Join(append(append([]string{lead}, lines...), own...), "\n")
 }
 
+var sessionsAsk = regexp.MustCompile(`(?i)\b(sessions?|agents?|claude code|transcripts?|what (was|were) (i|we) (doing|working on)|sessioner(na)?|agent(er|erna)?)\b`)
+
+// HandoverContext is the part of Norn's background a handed-over question
+// is about. The inbox goes along only when the question asks about it in so
+// many words: a sender's name alone ("Azure") is too often a product or a
+// project. Your sessions go along only when it asks about sessions or agents.
+func HandoverContext(question string, inbox []string, sessions []OwnSession) ([]string, []OwnSession) {
+	if !inboxWords.MatchString(question) {
+		inbox = nil
+	}
+	if !sessionsAsk.MatchString(question) && !overviewAsk.MatchString(question) && !statusAsk.MatchString(question) {
+		sessions = nil
+	}
+	return inbox, sessions
+}
+
 // HandoverPrompt is a question with the background an agent needs.
 func HandoverPrompt(question, profile string, recalled []Memory, inbox []string, sessions []OwnSession, history []llm.Message, rules string) string {
 	parts := []string{question, "", "---", "Context from Norn, their assistant (background; may be stale):"}

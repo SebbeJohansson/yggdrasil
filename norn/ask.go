@@ -168,10 +168,12 @@ func (a *asker) rules() (string, string) {
 // AnswerTimeout is how long a question's answer may take on the local model.
 var AnswerTimeout = 3 * time.Minute
 
-func (a *asker) handOver(via string, inbox []string) AskResponse {
+func (a *asker) handOver(via string, inbox []string) (response AskResponse) {
 	communication, mode := a.rules()
 	agents, _ := a.n.Store.AgentsOf(a.ctx, a.session)
-	prompt := HandoverPrompt(a.question, LoadProfile(a.n.Config.ProfilePath), a.recalled, inbox, a.yours, a.history, "")
+	inbox, yours := HandoverContext(a.question, inbox, a.yours)
+	defer func() { response.UsedInbox = inbox != nil && !briefAsk.MatchString(a.question) }()
+	prompt := HandoverPrompt(a.question, LoadProfile(a.n.Config.ProfilePath), a.recalled, inbox, yours, a.history, "")
 	var invited []pseudo.Person
 	brief := briefAsk.MatchString(a.question)
 	if brief {
@@ -691,7 +693,6 @@ func (n *Norn) Ask(ctx context.Context, request AskRequest) (AskResponse, error)
 				}
 				n.learnLater(question)
 				response := a.handOver("dispatcher: delegate", inbox)
-				response.UsedInbox = inbox != nil
 				return response, nil
 			default:
 				decidedLocal = true
@@ -736,7 +737,6 @@ func (n *Norn) Ask(ctx context.Context, request AskRequest) (AskResponse, error)
 					}
 				}
 				response := a.handOver(via, inbox)
-				response.UsedInbox = inbox != nil
 				return response, nil
 			}
 		}
