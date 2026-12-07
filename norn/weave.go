@@ -209,15 +209,30 @@ func carve(free []span, s span) []span {
 
 // WeaveMeeting is whether an event is a meeting for the day's load, as
 // Ratatoskr counts one: not all day, not declined, not shown as free, out of
-// office or working elsewhere, and not a break or a focus block.
+// office or working elsewhere, not a break or a focus block, and not one of
+// your own blocks with nobody else in it (ownBlock).
 func WeaveMeeting(event CalendarEvent) bool {
 	switch {
 	case event.AllDay, declined(event), event.Break, event.Focus:
 		return false
 	case event.ShowAs == "free", event.ShowAs == "oof", event.ShowAs == "workingElsewhere":
 		return false
+	case ownBlock(event):
+		return false
 	}
 	return true
+}
+
+// ownBlock is whether an event is your own hold in the calendar (a "Block",
+// "Lunch" or "Böck"): yours, with nobody invited, no room and no call. It
+// keeps the time busy, but it is not a meeting, so it does not make a day heavy.
+func ownBlock(event CalendarEvent) bool {
+	switch event.Response {
+	case "", "none", "organizer":
+	default:
+		return false
+	}
+	return event.Organizer == "" && len(event.Attendees) == 0 && len(event.Rooms) == 0 && !event.Online && event.Join == ""
 }
 
 // roundUp is t moved up to the next quarter hour.

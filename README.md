@@ -741,6 +741,8 @@ through it and says `inBreak` rather than `inMeeting`.
 | `POST /v1/weave/blocks/{id}/skip` | owner | leave one block out (`409` once booked) |
 | `GET`, `PUT /v1/settings/weave` | owner to change | `{ on, makeAt, focusMinutes }`: on, `18:00` and `90` until set |
 
+A day is heavy by its meetings. Your own solo blocks (no one invited, no room, no call: "Block", "Lunch") keep the time busy for focus blocks but do not count toward the load.
+
 Once a week Norn proposes the coming Monday to Friday, within `WORK_HOURS`. It
 looks every 3 minutes, and on start: from Sunday's `makeAt` (18:00 in
 `TIME_ZONE`) the next week is due, and on a weekday the current one, so a

@@ -121,6 +121,29 @@ func TestAPackedDayGetsNoFocusBlockAndABreakAfterALongRun(t *testing.T) {
 	}
 }
 
+func TestYourOwnBlocksKeepTimeBusyButDoNotMakeADayHeavy(t *testing.T) {
+	own := func(fromH, toH int) CalendarEvent {
+		return CalendarEvent{Subject: "Block", Start: weekday(1, fromH, 0).UnixMilli(), End: weekday(1, toH, 0).UnixMilli(), ShowAs: "busy", Response: "organizer"}
+	}
+	// Tuesday: five hours of own blocks, then a one-hour meeting with someone.
+	one := meetingOn(1, 15, 0, 16, 0)
+	w := planOf([]CalendarEvent{own(9, 11), own(11, 14), one}, weekday(-1, 18, 0))
+	tuesday := dayIn(t, w, "2026-11-24")
+	if strings.Contains(tuesday.Words, "heavy") {
+		t.Errorf("own blocks made it heavy: %q", tuesday.Words)
+	}
+	// 14:00-15:00 and 16:00-17:00 are the only free time: too short for focus, since blocks stay busy.
+	if got := blocksOf(tuesday); got != "" {
+		t.Errorf("blocks %s", got)
+	}
+	// A block with someone invited is a meeting.
+	invited := own(9, 17)
+	invited.Attendees = []string{"Anna"}
+	if !WeaveMeeting(invited) || WeaveMeeting(own(9, 17)) {
+		t.Errorf("an invited block is a meeting, a solo one is not")
+	}
+}
+
 func TestABreakComesAfterEachLongRunAndNotWhenOneIsKept(t *testing.T) {
 	events := []CalendarEvent{
 		meetingOn(0, 9, 0, 12, 0), // Monday: three hours, then free: a break 12:00-12:30
