@@ -29,15 +29,27 @@ origins="http://localhost:17420,http://127.0.0.1:17420"
 profile="${YGG_PROFILE:-}"
 # --work: this machine holds work data (YGG_WORK=on, docs/tailscale.md); kept once set.
 # --tailscale: publish its parts on the tailnet (scripts/tailscale-serve.sh).
-work="" tailscale=""
+# --origin URL: another place the dashboard is opened from, such as a reverse
+# proxy (https://ygg.example.com); its browser may call every part. Kept in
+# ~/.config/yggdrasil/origins, one per line, and added to each part's
+# YGG_CORS_ORIGINS on every run. YGG_ORIGINS (comma-separated) works as well.
+work="" tailscale="" extra_origins="${YGG_ORIGINS:-}"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--profile) profile="${2:-}"; shift 2 ;;
 	--profile=*) profile="${1#--profile=}"; shift ;;
 	--work) work=1; shift ;;
 	--tailscale) tailscale=1; shift ;;
-	*) echo "install.sh: unknown argument $1 (try --profile full|dev [--work] [--tailscale])" >&2; exit 2 ;;
+	--origin) extra_origins="$extra_origins,${2:-}"; shift 2 ;;
+	--origin=*) extra_origins="$extra_origins,${1#--origin=}"; shift ;;
+	*) echo "install.sh: unknown argument $1 (try --profile full|dev [--work] [--tailscale] [--origin URL])" >&2; exit 2 ;;
 	esac
+done
+for origin in $(echo "$extra_origins" | tr ',' ' '); do
+	echo "$origin" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?$' || {
+		echo "install.sh: an origin is a scheme and host, like https://ygg.example.com (no path, no trailing /), not $origin" >&2
+		exit 2
+	}
 done
 grep -q '^YGG_WORK=on' "$config/parts.env" 2>/dev/null && work=1
 if [ -n "$work" ] && [ -n "$tailscale" ]; then
@@ -82,6 +94,13 @@ chmod 700 "$config"
 umask 077
 
 echo "$profile" >"$config/profile"
+# The dashboard's origins: this machine's own, plus every one remembered or given now.
+for origin in $(echo "$extra_origins" | tr ',' ' '); do
+	grep -qxF "$origin" "$config/origins" 2>/dev/null || echo "$origin" >>"$config/origins"
+done
+if [ -s "$config/origins" ]; then
+	origins="$origins,$(grep -v '^[[:space:]]*$' "$config/origins" | paste -sd, -)"
+fi
 if [ -n "$release" ]; then
 	echo "$release" >"$config/version"
 else
@@ -446,6 +465,18 @@ if full && [ ! -e profile/profile.md ] && [ -e ../my-agent/profile/profile.md ];
 	cp ../my-agent/profile/profile.md profile/profile.md
 	echo "  copied your profile from my-agent"
 fi
+
+# Settings written before an origin was added lack it: add each one missing
+# from a part's YGG_CORS_ORIGINS, keeping the rest of the list. The restart
+# below (and docker compose up -d) makes the parts read it.
+for file in "$config"/*.env; do
+	[ -e "$file" ] && grep -q '^YGG_CORS_ORIGINS=' "$file" || continue
+	for origin in $(echo "$origins" | tr ',' ' '); do
+		grep '^YGG_CORS_ORIGINS=' "$file" | cut -d= -f2- | tr ',' '\n' | grep -qxF "$origin" && continue
+		sed -i "s|^YGG_CORS_ORIGINS=.*|&,$origin|" "$file"
+		echo "  allowed $origin at $(basename "$file" .env)"
+	done
+done
 
 echo "Installing the systemd user units..."
 mkdir -p "$HOME/.config/systemd/user"

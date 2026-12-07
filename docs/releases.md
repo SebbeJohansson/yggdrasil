@@ -61,7 +61,13 @@ unpacks the bundle into `~/.local/share/yggdrasil` and runs its `install.sh`.
 `--version v0.1.0` installs a given release, `--profile full` every part,
 `--tailscale` publishes the parts on your tailnet, and `--work` makes it a
 work machine that never shares with your personal ones
-([tailscale.md](tailscale.md)). Running it again reinstalls.
+([tailscale.md](tailscale.md)). `--origin https://ygg.example.com` lets a
+dashboard opened from that address (a reverse proxy such as Caddy) call the
+parts: without it the browser refuses every answer, and the widget lists the
+machine as "not answering yet … Failed to fetch". Origins are remembered in
+`~/.config/yggdrasil/origins`, one per line, and every install or
+`ygg upgrade` adds any missing one to each part's `YGG_CORS_ORIGINS`, so
+settings written earlier pick it up too. Running it again reinstalls.
 
 The install lives in `~/.local/share/yggdrasil` (`--home` or `YGG_HOME` to
 move it): the bundle's files, plus `data/`, `profile/` and `.env`, which no
