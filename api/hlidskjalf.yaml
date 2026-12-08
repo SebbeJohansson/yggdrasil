@@ -141,6 +141,31 @@ paths:
               schema: { $ref: "#/components/schemas/Trace" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/export:
+    get:
+      summary: Every session in full, for `ygg export`, a page at a time by session id. Only the owner may ask, since it holds every prompt, reply and tool input.
+      parameters:
+        - name: after
+          in: query
+          description: The `next` of the page before; leave it out for the first page.
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+      responses:
+        "200":
+          description: A page of sessions, by id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, next]
+                properties:
+                  sessions: { type: array, items: { $ref: "#/components/schemas/ExportSession" } }
+                  next: { type: string, description: What to pass as `after` for the next page; empty on the last. }
+        "400": { $ref: "#/components/responses/Bad" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/plan:
     get:
       summary: The plan's last known shares. A window that has reset since is left out.
@@ -247,7 +272,78 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Only the owner may do this.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    ExportSession:
+      type: object
+      description: One session, nested session → prompt → call → tool. Times are RFC 3339, UTC.
+      required: [id, caller, start, end, scrubbed, prompts]
+      properties:
+        id: { type: string }
+        folder: { type: string, description: "Claude Code's folder under ~/.claude/projects." }
+        cwd: { type: string }
+        branch: { type: string }
+        title: { type: string }
+        version: { type: string }
+        entrypoint: { type: string }
+        caller: { type: string, description: '"you", "agent", or the part that asked and its feature.' }
+        goalId: { type: integer }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        scrubbed: { type: boolean, description: Always false here; `ygg export` scrubs. }
+        prompts:
+          type: array
+          description: The earliest first. Calls made before any prompt are under a prompt with an empty id.
+          items:
+            type: object
+            required: [id, at, text, calls]
+            properties:
+              id: { type: string }
+              at: { type: string, format: date-time }
+              text: { type: string }
+              calls:
+                type: array
+                items:
+                  type: object
+                  required: [id, at, model, input, output, cacheRead, cacheWrite5m, cacheWrite1h, thinking, webSearches, webFetches, reply, tools]
+                  properties:
+                    id: { type: string }
+                    requestId: { type: string }
+                    agent: { type: string }
+                    at: { type: string, format: date-time }
+                    model: { type: string }
+                    input: { type: integer }
+                    output: { type: integer }
+                    cacheRead: { type: integer }
+                    cacheWrite5m: { type: integer }
+                    cacheWrite1h: { type: integer }
+                    thinking: { type: integer }
+                    webSearches: { type: integer }
+                    webFetches: { type: integer }
+                    serviceTier: { type: string }
+                    speed: { type: string }
+                    stopReason: { type: string }
+                    reply: { type: string }
+                    tools:
+                      type: array
+                      items:
+                        type: object
+                        required: [id, name, input, start, error, resultBytes]
+                        properties:
+                          id: { type: string }
+                          name: { type: string }
+                          agent: { type: string }
+                          input: { type: string }
+                          start: { type: string, format: date-time }
+                          end: { type: string, format: date-time }
+                          durationMs: { type: integer }
+                          error: { type: boolean }
+                          errorText: { type: string }
+                          resultBytes: { type: integer }
     Health:
       type: object
       required: [ok, part, version, startedAt, loops]

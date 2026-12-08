@@ -56,6 +56,7 @@ ygg usage              # Claude and Copilot usage by day, goal, caller, engine a
 ygg claude             # all of your Claude Code use from Hliðskjálf: by day, model, project, caller and goal, and the plan's limits [--since 2026-11-01]
 ygg traces [prompt]    # your latest prompts and what each led to, or one prompt's calls and tools in full
 ygg tools              # each tool's calls, failures and time [--since 2026-11-01]
+ygg export             # all of your Claude Code use as JSON lines; asks what to scrub; a dry run unless --apply [--scrub keep|all|projects] [--keep a,b] [--out file]
 ygg strikes            # Loki's last strikes and who noticed
 ygg strike norn [loop] [--loop calendar] [--minutes 3] [--yes]   # have Loki trick a part
 ```
@@ -1199,6 +1200,7 @@ more, for their replies.
 | `GET /v1/tools` | anyone | `?since=` (7 days) → each tool's calls, failures, average and slowest time |
 | `GET /v1/traces` | anyone | `?since=` (1 day) `&limit=` (50) → your latest prompts, each with its calls, tools, failures and tokens |
 | `GET /v1/traces/{prompt}` | anyone | one prompt in full, with its spans: each API call with what it wrote (`reply`), and each tool call under the call that asked for it |
+| `GET /v1/export` | owner | `?after=` `&limit=` (50) → `{ sessions, next }`: every session in full, nested prompt → call (with its reply) → tool, a page at a time by session id |
 | `GET /v1/plan` | anyone | the plan's last known shares: 5-hour, 7-day and spend limit, with when each resets |
 | `POST /v1/plan` | anyone | what Claude Code gave its status line; stored when the shares changed |
 | `POST /v1/ingest` | anyone | `202`: read the transcripts now |
@@ -1228,6 +1230,16 @@ alone (mode 600). Sindri tells it which sessions are its agents' (`agent`,
 with the goal) and which are its one-shot answers (`norn:judge`); a session
 nobody claims is yours. It runs as a host unit, `ygg-hlidskjalf.service`,
 because the transcripts are in your home folder.
+
+`ygg export` writes all of it to one file, one session per line of JSON
+(`claude-export-<date>.jsonl`, mode 600). It asks what to scrub: keep all,
+scrub all, or choose per project (an agent's worktree counts as its repo;
+projects are the folders under `SINDRI_ROOTS`). Scrubbing takes out every
+text (prompts, replies, tool inputs, errors, titles), paths, branches and
+the names of MCP servers and tools, and keeps times, models, tokens, tool
+timings and failures; a scrubbed project is called `project-1` and so on.
+It is a dry run that prints what it would write and the command to write
+it, with your answers in it, until `--apply`.
 
 | Setting (`hlidskjalf.env`) | Default | What it does |
 | --- | --- | --- |

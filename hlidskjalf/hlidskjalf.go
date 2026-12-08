@@ -70,6 +70,7 @@ func (h *Hlidskjalf) Mount(p *part.Part, every time.Duration) {
 	p.Handle("GET /v1/tools", h.getTools)
 	p.Handle("GET /v1/traces", h.getTraces)
 	p.Handle("GET /v1/traces/{prompt}", h.getTrace)
+	p.Handle("GET /v1/export", h.getExport)
 	p.Handle("GET /v1/plan", h.getPlan)
 	p.Handle("POST /v1/plan", h.postPlan)
 	p.Handle("POST /v1/ingest", h.postIngest)
@@ -168,6 +169,31 @@ func (h *Hlidskjalf) getTrace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	part.JSON(w, http.StatusOK, trace)
+}
+
+// getExport is for you alone: it holds every prompt, reply and tool input.
+func (h *Hlidskjalf) getExport(w http.ResponseWriter, r *http.Request) {
+	if part.Caller(r) != part.Owner {
+		part.Error(w, http.StatusForbidden, "only the owner may export")
+		return
+	}
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		var err error
+		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > 500 {
+			part.Error(w, http.StatusBadRequest, "`limit` is 1 to 500")
+			return
+		}
+	}
+	sessions, next, err := h.Store.Export(r.URL.Query().Get("after"), limit)
+	if err != nil {
+		part.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if sessions == nil {
+		sessions = []ExportSession{}
+	}
+	part.JSON(w, http.StatusOK, map[string]any{"sessions": sessions, "next": next})
 }
 
 func (h *Hlidskjalf) getPlan(w http.ResponseWriter, _ *http.Request) {

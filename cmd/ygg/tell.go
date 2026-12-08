@@ -38,6 +38,7 @@ var tellCommands = map[string]struct {
 	"usage":    {"Claude usage by day, goal and caller [--since 2026-11-01, default 7 days]", usageCommand},
 	"claude":   {"all of your Claude Code use, from Hliðskjálf: by day, model, project, caller and goal, and the plan's limits [--since 2026-11-01]", claudeCommand},
 	"traces":   {"your latest prompts and what each led to, or one in full: ygg traces [prompt] [--since 2026-11-29] [--limit 20]", traces},
+	"export":   {"all of your Claude Code use as JSON lines, scrubbed or not as you choose; a dry run unless --apply [--scrub keep|all|projects] [--keep a,b] [--out file]", exportCommand},
 	"tools":    {"each tool's calls, failures and time [--since 2026-11-01, default 7 days]", toolsCommand},
 	"agents":   {"Sindri's agents that are not done, and the Claude Code sessions running", agents},
 	"strikes":  {"Loki's last strikes and who noticed", strikes},

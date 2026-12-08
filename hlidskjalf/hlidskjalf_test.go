@@ -253,6 +253,73 @@ func TestAnOlderDatabaseReadsTheTranscriptsAgainForTheReplies(t *testing.T) {
 	}
 }
 
+func TestExportNestsEverythingAndScrubKeepsOnlyTheNumbers(t *testing.T) {
+	dir, _ := fixture(t)
+	store := open(t)
+	if _, err := store.Ingest(dir); err != nil {
+		t.Fatal(err)
+	}
+	sessions, next, err := store.Export("", 10)
+	if err != nil || next != "" || len(sessions) != 1 {
+		t.Fatalf("%v %q %+v", err, next, sessions)
+	}
+	e := sessions[0]
+	if e.Title != "Fix the build" || e.Cwd != "/home/me/projects/demo" || e.Branch != "main" || e.Caller != "you" || len(e.Prompts) != 1 {
+		t.Fatalf("session %+v", e)
+	}
+	p := e.Prompts[0]
+	if p.ID != "p1" || p.Text != "fix the build" || len(p.Calls) != 3 {
+		t.Fatalf("prompt %+v", p)
+	}
+	byID := map[string]ExportCall{}
+	for _, c := range p.Calls {
+		byID[c.ID] = c
+	}
+	if m1 := byID["m1"]; len(m1.Tools) != 2 || m1.Output != 40 || m1.Tools[0].Name != "Bash" || !m1.Tools[0].Error || *m1.Tools[1].DurationMs != 500 {
+		t.Fatalf("m1 %+v", m1)
+	}
+	if byID["m2"].Reply != "Fixed." || byID["m3"].Agent != "abc" {
+		t.Fatalf("m2 %+v m3 %+v", byID["m2"], byID["m3"])
+	}
+
+	e.Project = ProjectOf(e.Cwd, e.Folder, []string{"/home/me/projects"})
+	if e.Project != "demo" {
+		t.Fatalf("project %q", e.Project)
+	}
+	e.Prompts[0].Calls[0].Tools[0].Name = "mcp__acme_crm__find_customer"
+	aliases := &Aliases{}
+	Scrub(&e, aliases)
+	data, _ := json.Marshal(e)
+	for _, secret := range []string{"demo", "/home/me", "main", "Fix the build", "fix the build", "Fixed.", "go build", "Exit code 1", "acme", "find_customer"} {
+		if strings.Contains(string(data), secret) {
+			t.Fatalf("%q left in %s", secret, data)
+		}
+	}
+	for _, kept := range []string{`"project":"project-1"`, `"scrubbed":true`, `"name":"mcp__server-1__tool-1"`, `"name":"Read"`, `"output":100`, `"model":"claude-opus-5-5"`} {
+		if !strings.Contains(string(data), kept) {
+			t.Fatalf("no %s in %s", kept, data)
+		}
+	}
+	if aliases.For("project", "demo") != "project-1" || aliases.For("project", "other") != "project-2" {
+		t.Fatal("an alias is the same for the same name")
+	}
+}
+
+func TestProjectOfGroupsWorktreesWithTheirRepo(t *testing.T) {
+	roots := []string{"/home/me/projects"}
+	for cwd, want := range map[string]string{
+		"/home/me/projects/yggdrasil":                                "yggdrasil",
+		"/home/me/projects/yggdrasil/workspace":                      "yggdrasil",
+		"/home/me/projects/.agent-worktrees/my-widget/fix-goals-9f0": "my-widget",
+		"/tmp/scratch": "scratch",
+		"":             "-home-me-folder",
+	} {
+		if got := ProjectOf(cwd, "-home-me-folder", roots); got != want {
+			t.Errorf("%q: got %q, want %q", cwd, got, want)
+		}
+	}
+}
+
 func TestAttributionsNameTheCallerAndTheGoal(t *testing.T) {
 	dir, _ := fixture(t)
 	store := open(t)
@@ -399,6 +466,12 @@ func TestMeetsItsContract(t *testing.T) {
 	}
 	if code, _ := send(t, p, contracttest.Owner, "GET", "/v1/traces/nope", nil); code != http.StatusNotFound {
 		t.Fatal(code)
+	}
+	if code, _ := send(t, p, contracttest.Sender, "GET", "/v1/export", nil); code != http.StatusForbidden {
+		t.Fatalf("a part may not export: %d", code)
+	}
+	if code, answer := send(t, p, contracttest.Owner, "GET", "/v1/export?limit=1", nil); code != http.StatusOK || len(answer["sessions"].([]any)) != 1 || answer["next"] != "" {
+		t.Fatal(code, answer)
 	}
 	if code, _ := send(t, p, contracttest.Owner, "GET", "/v1/usage?since=yesterday", nil); code != http.StatusBadRequest {
 		t.Fatal(code)
