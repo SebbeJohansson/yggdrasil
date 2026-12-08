@@ -17,7 +17,7 @@ import (
 
 // Samples is every step since a time (epoch ms), for Summarize.
 func (r *Recorder) Samples(ctx context.Context, since int64) ([]Sample, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT step, ms, ok, cost FROM steps WHERE start >= ?`, since)
+	rows, err := r.db.QueryContext(ctx, `SELECT step, ms, ok FROM steps WHERE start >= ?`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func (r *Recorder) Samples(ctx context.Context, since int64) ([]Sample, error) {
 	samples := []Sample{}
 	for rows.Next() {
 		var s Sample
-		if err := rows.Scan(&s.Name, &s.MS, &s.OK, &s.CostUSD); err != nil {
+		if err := rows.Scan(&s.Name, &s.MS, &s.OK); err != nil {
 			return nil, err
 		}
 		samples = append(samples, s)
@@ -35,12 +35,11 @@ func (r *Recorder) Samples(ctx context.Context, since int64) ([]Sample, error) {
 
 // Sample is one timed thing, for Summarize.
 type Sample struct {
-	Name    string
-	Detail  string
-	MS      int64
-	OK      bool
-	CostUSD *float64
-	Tokens  *int
+	Name   string
+	Detail string
+	MS     int64
+	OK     bool
+	Tokens *int
 }
 
 // Stat is how one kind of step or model call did.
@@ -49,13 +48,12 @@ type Stat struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 	// Detail is what the rows were on, e.g. a model call's models.
-	Detail  *string  `json:"detail"`
-	Count   int      `json:"count"`
-	Errors  int      `json:"errors"`
-	P50MS   int64    `json:"p50Ms"`
-	P95MS   int64    `json:"p95Ms"`
-	CostUSD *float64 `json:"costUsd"`
-	Tokens  *int     `json:"tokens"`
+	Detail *string `json:"detail"`
+	Count  int     `json:"count"`
+	Errors int     `json:"errors"`
+	P50MS  int64   `json:"p50Ms"`
+	P95MS  int64   `json:"p95Ms"`
+	Tokens *int    `json:"tokens"`
 }
 
 // Perf is GET /v1/perf's answer.
@@ -75,7 +73,7 @@ func Percentile(sorted []int64, p float64) int64 {
 }
 
 // Summarize groups samples by name: count, errors, p50 and p95 of the ones
-// that went fine (all of them when none did), cost and tokens.
+// that went fine (all of them when none did), and tokens.
 func Summarize(kind string, samples []Sample) []Stat {
 	groups := map[string][]Sample{}
 	for _, s := range samples {
@@ -92,13 +90,6 @@ func Summarize(kind string, samples []Sample) []Stat {
 				fine = append(fine, s.MS)
 			} else {
 				stat.Errors++
-			}
-			if s.CostUSD != nil {
-				cost := *s.CostUSD
-				if stat.CostUSD != nil {
-					cost += *stat.CostUSD
-				}
-				stat.CostUSD = &cost
 			}
 			if s.Tokens != nil {
 				tokens := *s.Tokens

@@ -7,15 +7,14 @@ import (
 )
 
 func TestSummarize(t *testing.T) {
-	cost := 0.5
 	tokens := 100
 	var samples []Sample
 	for ms := int64(1); ms <= 20; ms++ {
 		samples = append(samples, Sample{Name: "inbox", MS: ms, OK: true})
 	}
 	samples = append(samples, Sample{Name: "inbox", MS: 5000, OK: false},
-		Sample{Name: "agent turn", MS: 60000, OK: true, CostUSD: &cost, Tokens: &tokens, Detail: "b"},
-		Sample{Name: "agent turn", MS: 30000, OK: true, CostUSD: &cost, Detail: "a"})
+		Sample{Name: "agent turn", MS: 60000, OK: true, Tokens: &tokens, Detail: "b"},
+		Sample{Name: "agent turn", MS: 30000, OK: true, Detail: "a"})
 	stats := Summarize("step", samples)
 	if len(stats) != 2 || stats[0].Name != "agent turn" || stats[1].Name != "inbox" {
 		t.Fatalf("got %+v", stats)
@@ -26,7 +25,7 @@ func TestSummarize(t *testing.T) {
 		t.Fatalf("got %+v", inbox)
 	}
 	agent := stats[0]
-	if *agent.CostUSD != 1 || *agent.Tokens != 100 || *agent.Detail != "a, b" || agent.P50MS != 30000 || agent.P95MS != 60000 {
+	if *agent.Tokens != 100 || *agent.Detail != "a, b" || agent.P50MS != 30000 || agent.P95MS != 60000 {
 		t.Fatalf("got %+v", agent)
 	}
 }

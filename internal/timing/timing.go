@@ -56,8 +56,9 @@ type Step struct {
 	// Error is what went wrong; nil when it went fine.
 	Error  *string `json:"error"`
 	Detail *string `json:"detail"`
-	// CostUSD is what an agent's turn cost, where a step has a cost.
-	CostUSD *float64 `json:"costUsd"`
+	// ClaudeSession is the Claude Code session an agent's turn ran in. Its
+	// calls, tools and cost are Hliðskjálf's (GET /v1/traces?session=).
+	ClaudeSession *string `json:"claudeSession"`
 	// Tokens is a model call's tokens in and out.
 	Tokens *int `json:"tokens"`
 }
@@ -81,7 +82,7 @@ CREATE TABLE IF NOT EXISTS steps (
 	ok INTEGER NOT NULL,
 	error TEXT,
 	detail TEXT,
-	cost REAL
+	claude_session TEXT
 );
 CREATE INDEX IF NOT EXISTS steps_by_timing ON steps (timing);
 CREATE INDEX IF NOT EXISTS steps_by_start ON steps (start);
@@ -101,8 +102,8 @@ func (r *Recorder) Add(ctx context.Context, timing string, s Step) error {
 	if s.OK {
 		ok = 1
 	}
-	if _, err := r.db.ExecContext(ctx, `INSERT INTO steps (timing, step, start, ms, ok, error, detail, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		timing, s.Step, s.Start, s.MS, ok, s.Error, s.Detail, s.CostUSD); err != nil {
+	if _, err := r.db.ExecContext(ctx, `INSERT INTO steps (timing, step, start, ms, ok, error, detail, claude_session) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		timing, s.Step, s.Start, s.MS, ok, s.Error, s.Detail, s.ClaudeSession); err != nil {
 		return err
 	}
 	_, err := r.db.ExecContext(ctx, `DELETE FROM steps WHERE start < ?`, r.now().Add(-Keep).UnixMilli())
@@ -111,7 +112,7 @@ func (r *Recorder) Add(ctx context.Context, timing string, s Step) error {
 
 // Steps is a timing's steps in this part, in the order they started.
 func (r *Recorder) Steps(ctx context.Context, timing string) ([]Step, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT step, start, ms, ok, error, detail, cost FROM steps WHERE timing = ? ORDER BY start, id`, timing)
+	rows, err := r.db.QueryContext(ctx, `SELECT step, start, ms, ok, error, detail, claude_session FROM steps WHERE timing = ? ORDER BY start, id`, timing)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +120,7 @@ func (r *Recorder) Steps(ctx context.Context, timing string) ([]Step, error) {
 	steps := []Step{}
 	for rows.Next() {
 		s := Step{Part: r.Part}
-		if err := rows.Scan(&s.Step, &s.Start, &s.MS, &s.OK, &s.Error, &s.Detail, &s.CostUSD); err != nil {
+		if err := rows.Scan(&s.Step, &s.Start, &s.MS, &s.OK, &s.Error, &s.Detail, &s.ClaudeSession); err != nil {
 			return nil, err
 		}
 		steps = append(steps, s)
@@ -218,15 +219,10 @@ func Begin(ctx context.Context, step string) *Timer {
 
 // End keeps the step: failed when err is not nil, with a detail when there is one.
 func (t *Timer) End(err error, detail string) {
-	t.EndCost(err, detail, nil)
-}
-
-// EndCost is End with what the step cost.
-func (t *Timer) EndCost(err error, detail string, cost *float64) {
 	if t == nil {
 		return
 	}
-	s := Step{Step: t.step, Start: t.start.UnixMilli(), MS: t.t.rec.now().Sub(t.start).Milliseconds(), OK: err == nil, CostUSD: cost}
+	s := Step{Step: t.step, Start: t.start.UnixMilli(), MS: t.t.rec.now().Sub(t.start).Milliseconds(), OK: err == nil}
 	if err != nil {
 		text := err.Error()
 		s.Error = &text

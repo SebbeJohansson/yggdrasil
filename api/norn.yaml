@@ -2721,7 +2721,7 @@ components:
     TimingStep:
       type: object
       description: One timed piece of work for a message, in one part.
-      required: [part, step, start, ms, ok, error, detail, costUsd, tokens]
+      required: [part, step, start, ms, ok, error, detail, claudeSession, tokens]
       properties:
         part: { type: string, description: "The part that did it: norn, sindri." }
         step: { type: string, description: "What it was: memory recall, inbox, model: dispatch, sindri: POST /v1/work/ask, hand-over: ask, agent turn…" }
@@ -2730,7 +2730,7 @@ components:
         ok: { type: boolean }
         error: { type: [string, "null"] }
         detail: { type: [string, "null"] }
-        costUsd: { type: [number, "null"], description: "What an agent's turn cost (API-equivalent)." }
+        claudeSession: { type: [string, "null"], description: "The Claude Code session an agent's turn ran in; its calls, tools and cost are Hliðskjálf's GET /v1/traces?session=." }
         tokens: { type: [integer, "null"], description: "A model call's tokens in and out." }
     Perf:
       type: object
@@ -2743,7 +2743,7 @@ components:
           type: array
           items:
             type: object
-            required: [kind, name, detail, count, errors, p50Ms, p95Ms, costUsd, tokens]
+            required: [kind, name, detail, count, errors, p50Ms, p95Ms, tokens]
             properties:
               kind: { type: string, enum: [step, model], description: "step: the part's own steps; model: its model calls, by purpose." }
               name: { type: string }
@@ -2752,7 +2752,6 @@ components:
               errors: { type: integer }
               p50Ms: { type: integer, description: Of the ones that went fine; of all when none did. }
               p95Ms: { type: integer }
-              costUsd: { type: [number, "null"] }
               tokens: { type: [integer, "null"] }
     LlmCall:
       type: object

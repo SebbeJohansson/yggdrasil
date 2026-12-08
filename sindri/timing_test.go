@@ -70,6 +70,10 @@ func TestAHandOverIsTimedUntilTheAgentSettles(t *testing.T) {
 		if s["step"] == "agent turn" && (s["ok"] != true || s["detail"] == nil) {
 			t.Fatalf("the agent's turn: %v", s)
 		}
+		// The turn names its Claude Code session, so its cost is read from Hliðskjálf.
+		if s["step"] == "agent turn" && s["claudeSession"] != agent {
+			t.Fatalf("the agent's turn names session %v, want %s", s["claudeSession"], agent)
+		}
 	}
 	for _, want := range []string{"hand-over: code", "agent turn", "post to norn"} {
 		if !slices.Contains(names, want) {

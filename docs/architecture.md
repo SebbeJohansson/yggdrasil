@@ -44,35 +44,42 @@ never call each other's Go code. They talk over HTTP only:
   and asking Norn (Huginn, Dellingr).
 - `internal/sse`: following another part's event stream, reconnecting with
   `Last-Event-ID` (Huginn).
-- `internal/timing`: follows one message through the parts (see below).
+- `internal/timing`: times one message through the parts (see below).
 
 ## Timing a message
 
 Every message you send gets a timing ID in Norn's `/v1/ask`: the
 conversation and the time it came in (`s1.1763290000000`), which is also
-how its model calls are kept. `/v1/ask` answers with it, and your turn in
-the chat carries it.
+how its model calls are kept. `/v1/ask` answers with it as `timing`, and
+your turn in the chat carries it.
 
 Each part times what it does for the message and keeps the steps in a
-`steps` table in its own database: the part, the timing, the step, when it
-started, how long it took, whether it went fine, and a detail. Norn times
-memory recall, the inbox, the calendar, the Linear and MCP lookups, every
-call to Sindri and the shadow Laya call; the model calls are already in
-`llm_calls`. A call to another part carries the ID in the `X-Ygg-Timing`
-header, and `internal/part` puts it on the request's context. Sindri times
-the hand-over, and each agent's turn from the hand-over until it settles,
-with its status and what it cost. What the agent then says goes back to
-Norn with the same header, so its turn in the chat carries the timing too.
+`steps` table in its own database: the part, the timing ID, the step, when
+it started, how long it took, whether it went fine, and a detail. Norn
+times memory recall, the inbox, the calendar, the Linear and MCP lookups,
+every call to Sindri and the shadow Laya call; the model calls are already
+in `llm_calls`. A call to another part carries the ID in the
+`X-Ygg-Timing` header, and `internal/part` puts it on the request's
+context. Sindri times the hand-over, and each agent's turn from the
+hand-over until it settles, with its status. What the agent then says goes
+back to Norn with the same header, so its turn in the chat carries the
+timing too.
 
-`GET /v1/timings/{id}` on Norn is the message's timeline: Norn's steps, its
-model calls, the dispatch decision, and Sindri's steps, which Norn reads
-from Sindri's own `GET /v1/timings/{id}`. Steps are kept for 30 days.
+Timings are about how long each step took, not what was said or what it
+cost. A Claude Code agent's turn names its Claude Code session
+(`claudeSession`), and Hliðskjálf has the rest: its trace of every call
+and tool, with tokens and cost (`GET /v1/traces?session=`). Nothing here
+keeps a second copy of that.
+
+`GET /v1/timings/{id}` on Norn is the message's timeline: Norn's steps,
+its model calls, the dispatch decision, and Sindri's steps, which Norn
+reads from Sindri's own `GET /v1/timings/{id}`. Steps are kept for 30 days.
 
 The same records, grouped, are each part's performance: `GET
 /v1/perf?since=24h` (or `7d`, up to `30d`) on Norn and on Sindri gives, for
-each kind of step, the count, the errors, p50 and p95 ms and the cost. Norn
-adds its model calls by purpose, with their tokens. The other parts keep no
-steps yet and do not serve it.
+each kind of step, the count, the errors and p50 and p95 ms. Norn adds its
+model calls by purpose, with their tokens. The other parts keep no steps
+yet and do not serve it.
 
 ## Contracts
 

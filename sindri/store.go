@@ -78,12 +78,11 @@ CREATE TABLE IF NOT EXISTS auto_allowed (
 CREATE INDEX IF NOT EXISTS auto_allowed_by_at ON auto_allowed (at);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- The message an agent is working on now (internal/timing), from the
--- hand-over until its turn settles, and what it had cost before.
+-- hand-over until its turn settles.
 CREATE TABLE IF NOT EXISTS agent_timings (
 	agent TEXT PRIMARY KEY,
 	timing TEXT NOT NULL,
-	at INTEGER NOT NULL,
-	cost REAL NOT NULL
+	at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS feed (
 	agent TEXT PRIMARY KEY,

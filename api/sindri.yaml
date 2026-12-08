@@ -983,7 +983,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
   /v1/timings/{id}:
     get:
-      summary: "The steps Sindri timed for one message: each hand-over, and each agent's turn from the hand-over until it settled, with its status and cost, and each post back to Norn. Norn merges them into the message's timeline."
+      summary: "The steps Sindri timed for one message: each hand-over, and each agent's turn from the hand-over until it settled, with its status and Claude Code session, and each post back to Norn. Norn merges them into the message's timeline."
       parameters:
         - { $ref: "#/components/parameters/ID" }
       responses:
@@ -1000,7 +1000,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/perf:
     get:
-      summary: "How Sindri did: for each step it times (hand-overs, agents' turns, posts to Norn), the count, errors, p50 and p95 ms and what the agents cost."
+      summary: "How Sindri did: for each step it times (hand-overs, agents' turns, posts to Norn), the count, errors, p50 and p95 ms. What the agents cost is Hliðskjálf's."
       parameters:
         - { name: since, in: query, example: 24h, schema: { type: string, default: 24h, description: "How far back: a number of hours or days up to 30d, e.g. 24h or 7d." } }
       responses:
@@ -2325,7 +2325,7 @@ components:
           type: array
           items:
             type: object
-            required: [kind, name, detail, count, errors, p50Ms, p95Ms, costUsd, tokens]
+            required: [kind, name, detail, count, errors, p50Ms, p95Ms, tokens]
             properties:
               kind: { type: string, enum: [step, model], description: "step: the part's own steps; model: its model calls, by purpose." }
               name: { type: string }
@@ -2334,12 +2334,11 @@ components:
               errors: { type: integer }
               p50Ms: { type: integer, description: Of the ones that went fine; of all when none did. }
               p95Ms: { type: integer }
-              costUsd: { type: [number, "null"] }
               tokens: { type: [integer, "null"] }
     TimingStep:
       type: object
       description: One timed piece of work for a message, in one part.
-      required: [part, step, start, ms, ok, error, detail, costUsd, tokens]
+      required: [part, step, start, ms, ok, error, detail, claudeSession, tokens]
       properties:
         part: { type: string, description: "The part that did it: norn, sindri." }
         step: { type: string, description: "What it was: memory recall, inbox, model: dispatch, sindri: POST /v1/work/ask, hand-over: ask, agent turn…" }
@@ -2348,7 +2347,7 @@ components:
         ok: { type: boolean }
         error: { type: [string, "null"] }
         detail: { type: [string, "null"] }
-        costUsd: { type: [number, "null"], description: "What an agent's turn cost (API-equivalent)." }
+        claudeSession: { type: [string, "null"], description: "The Claude Code session an agent's turn ran in; its calls, tools and cost are Hliðskjálf's GET /v1/traces?session=." }
         tokens: { type: [integer, "null"], description: "A model call's tokens in and out." }
     SessionSource:
       type: object
