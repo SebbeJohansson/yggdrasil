@@ -439,17 +439,29 @@ RATATOSKR_WATCH=$watch
 # only, never on a machine you rely on. Unset, the trick switch is not there.
 #LOKI=on
 EOF
-if full && ! grep -q '^RATATOSKR_WATCH=.*hermodr' "$config/parts.env"; then
-	echo "  Note: add huginn,dellingr,hermodr to RATATOSKR_WATCH in $config/parts.env if this machine runs them"
+# Ratatoskr watches every part this profile runs. Each part is added once:
+# ratatoskr-watched lists every part already added (or there when it was
+# first written), so a part you take out of RATATOSKR_WATCH stays out.
+watched="$config/ratatoskr-watched"
+line=$(grep '^RATATOSKR_WATCH=' "$config/parts.env" | tail -n 1 | cut -d= -f2-)
+if [ ! -e "$watched" ]; then
+	printf '%s\n' "$line" | tr ',' '\n' | grep -v '^$' >"$watched" || true
 fi
-if full && ! grep -q '^YGG_LOKI=off$' .env 2>/dev/null && ! grep -q '^RATATOSKR_WATCH=.*loki' "$config/parts.env"; then
-	echo "  Note: add loki to RATATOSKR_WATCH in $config/parts.env if this machine runs it"
-fi
-if full && ! grep -q '^RATATOSKR_WATCH=.*heimdall' "$config/parts.env"; then
-	echo "  Note: add heimdall to RATATOSKR_WATCH in $config/parts.env"
-fi
-if ! grep -q '^RATATOSKR_WATCH=.*hlidskjalf' "$config/parts.env"; then
-	echo "  Note: add hlidskjalf to RATATOSKR_WATCH in $config/parts.env"
+added=""
+for part in $(echo "$watch" | tr ',' ' '); do
+	grep -qx "$part" "$watched" && continue
+	echo "$part" >>"$watched"
+	case ",$line," in *",$part,"*) continue ;; esac
+	line="${line:+$line,}$part"
+	added="${added:+$added,}$part"
+done
+if [ -n "$added" ]; then
+	if grep -q '^RATATOSKR_WATCH=' "$config/parts.env"; then
+		sed -i "s|^RATATOSKR_WATCH=.*|RATATOSKR_WATCH=$line|" "$config/parts.env"
+	else
+		echo "RATATOSKR_WATCH=$line" >>"$config/parts.env"
+	fi
+	echo "  added $added to RATATOSKR_WATCH in parts.env (take one out and it stays out)"
 fi
 if full && [ -z "$work" ] && ! grep -q '^RATATOSKR_WATCH=.*saga' "$config/parts.env"; then
 	echo "  Note: once Sága is set up (MIMIR_URL in saga.env), add saga to RATATOSKR_WATCH in $config/parts.env"
