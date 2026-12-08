@@ -23,7 +23,7 @@ func exportPage() map[string]any {
 	}}}
 }
 
-func TestExportAsksPerProjectAndWritesNothingInADryRun(t *testing.T) {
+func TestExportAsksPerProject(t *testing.T) {
 	printed := capture(t)
 	fake(t, "hlidskjalf", exportPage(), nil)
 	t.Setenv("SINDRI_ROOTS", "/home/me/projects")
@@ -35,24 +35,25 @@ func TestExportAsksPerProjectAndWritesNothingInADryRun(t *testing.T) {
 		t.Fatal(code)
 	}
 	text := printed.String()
-	for _, want := range []string{"DRY RUN", "3 sessions in 2 projects", "work-app (2 sessions, 2 prompts) [k/S]", "hobby (1 sessions, 1 prompts) [k/S]",
-		"kept whole", "scrubbed, as project-1", "ygg export --apply --scrub projects --keep 'work-app' --out '" + path + "'"} {
+	for _, want := range []string{"3 sessions in 2 projects", "work-app (2 sessions, 2 prompts) [k/S]", "hobby (1 sessions, 1 prompts) [k/S]",
+		"kept whole", "scrubbed, as project-1", "Wrote 3 sessions to " + path} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("no %q in\n%s", want, text)
 		}
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("a dry run wrote %s", path)
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "pricing") || strings.Contains(string(data), "make the game") {
+		t.Fatalf("work-app kept, hobby scrubbed: %v\n%s", err, data)
 	}
 }
 
-func TestExportWithApplyScrubsWhatIsNotKept(t *testing.T) {
+func TestExportWithFlagsScrubsWhatIsNotKept(t *testing.T) {
 	printed := capture(t)
 	fake(t, "hlidskjalf", exportPage(), nil)
 	t.Setenv("SINDRI_ROOTS", "/home/me/projects")
 	path := filepath.Join(t.TempDir(), "out.jsonl")
 
-	if code := exportCommand([]string{"--apply", "--scrub", "projects", "--keep", "hobby", "--out", path}); code != 0 {
+	if code := exportCommand([]string{"--scrub", "projects", "--keep", "hobby", "--out", path}); code != 0 {
 		t.Fatal(code, printed.String())
 	}
 	data, err := os.ReadFile(path)
@@ -60,7 +61,7 @@ func TestExportWithApplyScrubsWhatIsNotKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 3 || !strings.Contains(printed.String(), "APPLYING") || !strings.Contains(printed.String(), "Wrote 3 sessions") {
+	if len(lines) != 3 || !strings.Contains(printed.String(), "Wrote 3 sessions") {
 		t.Fatalf("%d lines\n%s", len(lines), printed)
 	}
 	if !strings.Contains(lines[0], "make the game") || !strings.Contains(lines[0], `"project":"hobby"`) {
@@ -86,7 +87,11 @@ func TestExportCallsOffOnAnUnknownChoice(t *testing.T) {
 	fake(t, "hlidskjalf", exportPage(), nil)
 	in = strings.NewReader("9\n")
 	t.Cleanup(func() { in = nil })
-	if code := exportCommand([]string{"--apply", "--out", filepath.Join(t.TempDir(), "x.jsonl")}); code != 0 || !strings.Contains(printed.String(), "Called off.") {
+	path := filepath.Join(t.TempDir(), "x.jsonl")
+	if code := exportCommand([]string{"--out", path}); code != 0 || !strings.Contains(printed.String(), "Called off.") {
 		t.Fatal(code, printed.String())
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("called off, yet wrote %s", path)
 	}
 }

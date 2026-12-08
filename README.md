@@ -56,7 +56,7 @@ ygg usage              # Claude and Copilot usage by day, goal, caller, engine a
 ygg claude             # all of your Claude Code use from Hliðskjálf: by day, model, project, caller and goal, and the plan's limits [--since 2026-11-01]
 ygg traces [prompt]    # your latest prompts and what each led to, or one prompt's calls and tools in full
 ygg tools              # each tool's calls, failures and time [--since 2026-11-01]
-ygg export             # all of your Claude Code use as JSON lines; asks what to scrub; a dry run unless --apply [--scrub keep|all|projects] [--keep a,b] [--out file]
+ygg export             # all of your Claude Code use as JSON lines; asks what to scrub [--scrub keep|all|projects] [--keep a,b] [--out file]
 ygg strikes            # Loki's last strikes and who noticed
 ygg strike norn [loop] [--loop calendar] [--minutes 3] [--yes]   # have Loki trick a part
 ```
@@ -1238,8 +1238,7 @@ projects are the folders under `SINDRI_ROOTS`). Scrubbing takes out every
 text (prompts, replies, tool inputs, errors, titles), paths, branches and
 the names of MCP servers and tools, and keeps times, models, tokens, tool
 timings and failures; a scrubbed project is called `project-1` and so on.
-It is a dry run that prints what it would write and the command to write
-it, with your answers in it, until `--apply`.
+Before writing, it lists each project as kept whole or scrubbed.
 
 | Setting (`hlidskjalf.env`) | Default | What it does |
 | --- | --- | --- |

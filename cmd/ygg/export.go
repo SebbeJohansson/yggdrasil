@@ -1,7 +1,7 @@
 package main
 
 // `ygg export`: all of your Claude Code use from Hliðskjálf, one session per
-// line of JSON, scrubbed or not as you choose. A dry run unless --apply.
+// line of JSON, scrubbed or not as you choose.
 
 import (
 	"bufio"
@@ -101,17 +101,11 @@ func ask(reader *bufio.Reader, question string) string {
 
 func exportCommand(args []string) int {
 	set := flag.NewFlagSet("export", flag.ContinueOnError)
-	apply := set.Bool("apply", false, "write the file; without it nothing is written")
 	scrub := set.String("scrub", "", "keep, all or projects; asked when left out")
 	keepList := set.String("keep", "", "with --scrub projects: the projects kept whole, comma separated; asked when left out")
 	path := set.String("out", "claude-export-"+now().Format("2006-01-02")+".jsonl", "the file to write")
 	if _, err := flags(set, args); err != nil {
 		return failed("export", err)
-	}
-	if *apply {
-		fmt.Fprintln(out, "APPLYING")
-	} else {
-		fmt.Fprintln(out, "DRY RUN: nothing is written")
 	}
 	sessions, err := fetchExport()
 	if err != nil {
@@ -177,22 +171,6 @@ func exportCommand(args []string) int {
 		}
 		fmt.Fprintf(out, "  %-32s %4d sessions %5d prompts  %s\n", p.name, p.sessions, p.prompts, state)
 	}
-	if !*apply {
-		fmt.Fprintf(out, "\nWould write %d sessions to %s.\n", len(sessions), *path)
-		rerun := []string{"ygg export --apply", "--scrub " + mode}
-		if mode == scrubProjects {
-			names := make([]string, 0, len(kept))
-			for name := range kept {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			rerun = append(rerun, "--keep '"+strings.Join(names, ",")+"'")
-		}
-		rerun = append(rerun, "--out '"+*path+"'")
-		fmt.Fprintf(out, "To write it: %s\n", strings.Join(rerun, " "))
-		return 0
-	}
-
 	file, err := os.OpenFile(*path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return failed("export", err)
