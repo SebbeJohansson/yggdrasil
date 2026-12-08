@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -507,6 +509,87 @@ type Review struct {
 	Tests   *ReviewTests `json:"tests,omitempty"`
 	Held    *ReviewHold  `json:"held,omitempty"`
 	Omitted []Omitted    `json:"omitted,omitempty"`
+	// PullRequest is the branch's GitHub pull request, once one is opened
+	// (by Ship or anywhere else).
+	PullRequest *BranchPullRequest `json:"pullRequest,omitempty"`
+}
+
+// BranchPullRequest is a branch's pull request as the review page shows it.
+type BranchPullRequest struct {
+	URL    string `json:"url"`
+	Number int    `json:"number"`
+	State  string `json:"state"` // open, merged or closed
+}
+
+// pullRequestTTL is how long a branch's pull request, or the lack of one, is
+// trusted before gh is asked again.
+const pullRequestTTL = time.Minute
+
+var pullRequests = struct {
+	sync.Mutex
+	byBranch map[string]pullRequestSeen
+}{byBranch: map[string]pullRequestSeen{}}
+
+type pullRequestSeen struct {
+	at time.Time
+	pr *BranchPullRequest
+}
+
+func (w *Worktree) pullRequestKey() string { return w.Repo + "\x00" + w.Branch }
+
+func (w *Worktree) rememberPullRequest(url string) {
+	number := 0
+	if m := regexp.MustCompile(`/pull/(\d+)`).FindStringSubmatch(url); m != nil {
+		number, _ = strconv.Atoi(m[1])
+	}
+	pullRequests.Lock()
+	pullRequests.byBranch[w.pullRequestKey()] = pullRequestSeen{at: time.Now(), pr: &BranchPullRequest{URL: url, Number: number, State: "open"}}
+	pullRequests.Unlock()
+}
+
+// pullRequestState is gh's state in the review's words.
+func pullRequestState(state string) string {
+	switch state {
+	case "MERGED":
+		return "merged"
+	case "CLOSED":
+		return "closed"
+	}
+	return "open"
+}
+
+// PullRequestOf is the branch's GitHub pull request, asked of gh only when
+// the branch is on origin and at most once a minute. Best effort: no gh, no
+// network or no pull request all read as none.
+func (w *Worktree) PullRequestOf() *BranchPullRequest {
+	key := w.pullRequestKey()
+	pullRequests.Lock()
+	seen, ok := pullRequests.byBranch[key]
+	pullRequests.Unlock()
+	if ok && time.Since(seen.at) < pullRequestTTL {
+		return seen.pr
+	}
+	var pr *BranchPullRequest
+	if gitOK(w.Repo, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+w.Branch) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		command := exec.CommandContext(ctx, "gh", "pr", "view", w.Branch, "--json", "url,number,state")
+		command.Dir = w.Repo
+		if out, err := command.Output(); err == nil {
+			var found struct {
+				URL    string `json:"url"`
+				Number int    `json:"number"`
+				State  string `json:"state"`
+			}
+			if json.Unmarshal(out, &found) == nil && found.URL != "" {
+				pr = &BranchPullRequest{URL: found.URL, Number: found.Number, State: pullRequestState(found.State)}
+			}
+		}
+	}
+	pullRequests.Lock()
+	pullRequests.byBranch[key] = pullRequestSeen{at: time.Now(), pr: pr}
+	pullRequests.Unlock()
+	return pr
 }
 
 func (w *Worktree) branchExists() bool {
@@ -862,6 +945,7 @@ func (w *Worktree) PullRequest(body string) (url, done string, err error) {
 		}
 		text := strings.TrimSpace(stderr.String())
 		if existing := pullRequestURL.FindString(text); existing != "" && strings.Contains(strings.ToLower(text), "already exists") {
+			w.rememberPullRequest(existing)
 			return existing, fmt.Sprintf("pushed %s to %s; a pull request is already open: %s", w.Branch, remote, existing), nil
 		}
 		return "", "", reviewErr("the branch is pushed to %s, but gh could not open the pull request: %s", remote, text)
@@ -870,6 +954,7 @@ func (w *Worktree) PullRequest(body string) (url, done string, err error) {
 	if url == "" {
 		return "", "", reviewErr("gh did not say where the pull request is: %s", strings.TrimSpace(string(out)))
 	}
+	w.rememberPullRequest(url)
 	return url, fmt.Sprintf("pushed %s to %s and opened %s", w.Branch, remote, url), nil
 }
 

@@ -63,3 +63,17 @@ func TestAReviewSaysTheBaseMovedOn(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 }
+
+func TestReviewPullRequestIsRememberedOnceOpened(t *testing.T) {
+	w := &Worktree{Repo: t.TempDir(), Branch: "agent/x"}
+	w.rememberPullRequest("https://github.com/me/app/pull/12")
+	pr := w.PullRequestOf()
+	if pr == nil || pr.Number != 12 || pr.State != "open" || pr.URL != "https://github.com/me/app/pull/12" {
+		t.Fatalf("pull request = %+v", pr)
+	}
+	for gh, want := range map[string]string{"OPEN": "open", "MERGED": "merged", "CLOSED": "closed"} {
+		if got := pullRequestState(gh); got != want {
+			t.Errorf("pullRequestState(%q) = %q, want %q", gh, got, want)
+		}
+	}
+}

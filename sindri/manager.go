@@ -1475,6 +1475,7 @@ func (m *Manager) Review(id, commit string) (any, error) {
 		return nil, err
 	}
 	review.Screenshots = ListScreenshots(m.shotDir(id), id)
+	review.PullRequest = w.PullRequestOf()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if a.Worktree != nil && a.Worktree.Base == was {
@@ -1726,7 +1727,11 @@ func (m *Manager) OnUnowned(path, step, commit string, force bool) (any, error) 
 	var err error
 	switch step {
 	case "review":
-		result, err = w.ReviewOf(commit)
+		var review *Review
+		if review, err = w.ReviewOf(commit); err == nil {
+			review.PullRequest = w.PullRequestOf()
+		}
+		result = review
 	case "merge":
 		result, err = w.Merge()
 	case "remove":
