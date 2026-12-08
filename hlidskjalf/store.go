@@ -96,7 +96,25 @@ CREATE TABLE IF NOT EXISTS files (
 	offset INTEGER NOT NULL,
 	prompt TEXT NOT NULL DEFAULT ''
 );
+-- What the model wrote: one row per text block (a transcript line), so
+-- reading a line twice changes nothing. Thinking is not here: Claude Code
+-- keeps only its signature.
+CREATE TABLE IF NOT EXISTS replies (
+	uuid TEXT PRIMARY KEY,
+	message_id TEXT NOT NULL,
+	session TEXT NOT NULL,
+	prompt TEXT NOT NULL DEFAULT '',
+	agent TEXT NOT NULL DEFAULT '',
+	at INTEGER NOT NULL,
+	text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS replies_by_message ON replies (message_id);
 `
+
+// version is the schema's version. Going to 1 (replies) reads every
+// transcript again from the start, so replies are kept for those Claude Code
+// still has; reading again changes nothing else.
+const version = 1
 
 // Store is Hliðskjálf's database.
 type Store struct {
@@ -120,8 +138,25 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("hlidskjalf schema: %w", err)
 	}
+	var have int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&have); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if have < 1 {
+		if _, err := db.Exec(`UPDATE files SET offset = 0, prompt = ''`); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("hlidskjalf: read again for replies: %w", err)
+		}
+	}
+	if have < version {
+		if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, version)); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
 	if path != ":memory:" {
-		// Prompts and tool inputs are yours alone.
+		// Prompts, replies and tool inputs are yours alone.
 		_ = os.Chmod(path, 0o600)
 	}
 	return &Store{db: db, now: time.Now}, nil

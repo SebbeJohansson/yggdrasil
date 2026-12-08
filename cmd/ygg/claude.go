@@ -202,6 +202,9 @@ func traces(args []string) int {
 			}
 			if sp.Kind == "call" {
 				fmt.Fprintf(out, "  +%-8s call %s%s  %s in, %s out%s\n", at, sp.Model, who, tokens(sp.Input+sp.CacheRead+sp.CacheWrite), tokens(sp.Output), stop(sp.StopReason))
+				if sp.Reply != "" {
+					fmt.Fprintf(out, "             > %s\n", oneLine(sp.Reply, 90))
+				}
 				continue
 			}
 			state := "ok"

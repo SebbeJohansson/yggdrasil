@@ -155,6 +155,15 @@ func TestIngestCountsEachCallOnceAndTimesTheTools(t *testing.T) {
 	if bash.Parent != "m1" || !bash.Error || bash.ErrorText != "Exit code 1" || !strings.Contains(bash.ToolInput, "go build") {
 		t.Fatalf("bash span %+v", bash)
 	}
+	replies := map[string]string{}
+	for _, sp := range trace.Spans {
+		if sp.Kind == "call" {
+			replies[sp.ID] = sp.Reply
+		}
+	}
+	if replies["m2"] != "Fixed." || replies["m1"] != "" {
+		t.Fatalf("a call's reply is its text, never its thinking: %+v", replies)
+	}
 	traces, err := store.Traces(0, 10, 200)
 	if err != nil || len(traces) != 1 || traces[0].EndAt != time.Date(2026, 11, 29, 10, 0, 8, 0, time.UTC).UnixMilli() {
 		t.Fatalf("%v %+v", err, traces)
@@ -192,6 +201,55 @@ func TestIngestReadsOnlyWhatIsNewAndWaitsForAHalfWrittenLine(t *testing.T) {
 	}
 	if trace, _, _ := store.Trace("p2"); trace.Calls != 1 {
 		t.Fatalf("the new call belongs to the new prompt: %+v", trace)
+	}
+}
+
+func TestAnOlderDatabaseReadsTheTranscriptsAgainForTheReplies(t *testing.T) {
+	dir, _ := fixture(t)
+	path := filepath.Join(t.TempDir(), "hlidskjalf.db")
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Ingest(dir); err != nil {
+		t.Fatal(err)
+	}
+	// As a database from before replies: read to the end, no replies.
+	if _, err := store.db.Exec(`DELETE FROM replies; PRAGMA user_version = 0`); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	store, err = OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Ingest(dir); err != nil {
+		t.Fatal(err)
+	}
+	trace, _, err := store.Trace("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := ""
+	for _, sp := range trace.Spans {
+		reply += sp.Reply
+	}
+	if reply != "Fixed." || trace.Calls != 3 || trace.Tools != 2 || trace.ToolErrors != 1 {
+		t.Fatalf("read again, counted once: %q %+v", reply, trace)
+	}
+	report, err := store.Usage(0, time.UTC)
+	if err != nil || report.Total.Output != 147 {
+		t.Fatalf("%v %+v", err, report.Total)
+	}
+	// Opened again at the same version: nothing is read twice.
+	store.Close()
+	if store, err = OpenStore(path); err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if n, err := store.Ingest(dir); err != nil || n != 0 {
+		t.Fatalf("read %d lines again: %v", n, err)
 	}
 }
 

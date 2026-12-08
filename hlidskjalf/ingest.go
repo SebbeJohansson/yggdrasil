@@ -20,9 +20,11 @@ import (
 	"time"
 )
 
-// Clips: how much of a prompt, a tool's input and a tool's error is kept.
+// Clips: how much of a prompt, a reply's text block, a tool's input and a
+// tool's error is kept.
 const (
 	PromptKeep = 20000
+	ReplyKeep  = 20000
 	InputKeep  = 20000
 	ErrorKeep  = 2000
 )
@@ -290,6 +292,16 @@ func (s *Store) apply(tx *sql.Tx, e entry, prompt *string, agent, project string
 	}
 	var blocks []block
 	_ = json.Unmarshal(m.Content, &blocks)
+	if reply := textOf(m.Content); m.ID != "" && m.Model != "<synthetic>" && strings.TrimSpace(reply) != "" {
+		key := e.UUID
+		if key == "" {
+			key = m.ID + ":" + e.Timestamp
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO replies (uuid, message_id, session, prompt, agent, at, text) VALUES (?,?,?,?,?,?,?)`,
+			key, m.ID, e.SessionID, *prompt, agent, at, clip(reply, ReplyKeep)); err != nil {
+			return err
+		}
+	}
 	for _, b := range blocks {
 		if b.Type != "tool_use" || b.ID == "" {
 			continue

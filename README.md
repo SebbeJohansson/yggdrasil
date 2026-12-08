@@ -1186,16 +1186,19 @@ machine, not only Sindri's agents. Every minute, and when a Claude Code hook
 asks, it reads what is new in each transcript under `~/.claude/projects`
 (subagents included) and keeps it in `hlidskjalf.db`: each session, each
 prompt you typed, each API call's tokens (input, output, cache read, cache
-write, thinking, web searches) and each tool call with its input, how long
-it took and whether it failed. A transcript Claude Code cleans up after 30
-days stays here.
+write, thinking, web searches) and what it wrote, and each tool call with its
+input, how long it took and whether it failed. Thinking is not kept: Claude
+Code writes only its signature. A tool's result is kept as its size. A
+transcript Claude Code cleans up after 30 days stays here. A database from
+before replies were kept reads every transcript Claude Code still has once
+more, for their replies.
 
 | Route | Who | What it does |
 | --- | --- | --- |
 | `GET /v1/usage` | anyone | `?since=` (7 days) → totals by day, model, project, caller (`you`, `agent`, or the part that asked Sindri, `:feature`) goal and, for `?goal=`, purpose (`byPurpose`: `development` and `checks`, the fresh agents that verify a goal), with the plan's last shares |
 | `GET /v1/tools` | anyone | `?since=` (7 days) → each tool's calls, failures, average and slowest time |
 | `GET /v1/traces` | anyone | `?since=` (1 day) `&limit=` (50) → your latest prompts, each with its calls, tools, failures and tokens |
-| `GET /v1/traces/{prompt}` | anyone | one prompt in full, with its spans: each API call, and each tool call under the call that asked for it |
+| `GET /v1/traces/{prompt}` | anyone | one prompt in full, with its spans: each API call with what it wrote (`reply`), and each tool call under the call that asked for it |
 | `GET /v1/plan` | anyone | the plan's last known shares: 5-hour, 7-day and spend limit, with when each resets |
 | `POST /v1/plan` | anyone | what Claude Code gave its status line; stored when the shares changed |
 | `POST /v1/ingest` | anyone | `202`: read the transcripts now |
@@ -1220,7 +1223,7 @@ Claude Code at it in `~/.claude/settings.json`:
 
 `ygg statusline` prints `Opus · ctx 12% · 5h 24% · 7d 41%`; neither command
 ever fails, so Claude Code is never held up when Hliðskjálf is down. Prompts,
-tool inputs and errors never leave the machine, and the database is yours
+replies, tool inputs and errors never leave the machine, and the database is yours
 alone (mode 600). Sindri tells it which sessions are its agents' (`agent`,
 with the goal) and which are its one-shot answers (`norn:judge`); a session
 nobody claims is yours. It runs as a host unit, `ygg-hlidskjalf.service`,

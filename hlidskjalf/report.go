@@ -157,6 +157,7 @@ type Span struct {
 	CacheWrite int64  `json:"cacheWrite,omitempty"`
 	Thinking   int64  `json:"thinking,omitempty"`
 	StopReason string `json:"stopReason,omitempty"`
+	Reply      string `json:"reply,omitempty"` // a call's text blocks, joined
 	Name       string `json:"name,omitempty"`
 	ToolInput  string `json:"toolInput,omitempty"`
 	Error      bool   `json:"error,omitempty"`
@@ -213,14 +214,15 @@ func (s *Store) Trace(id string) (Trace, bool, error) {
 		return t, false, err
 	}
 	t.Spans = []Span{}
-	rows, err := s.db.Query(`SELECT message_id, agent, at, model, input, output, cache_read, cache_write_5m + cache_write_1h, thinking, stop_reason
-		FROM calls WHERE prompt = ?`, id)
+	rows, err := s.db.Query(`SELECT c.message_id, c.agent, c.at, c.model, c.input, c.output, c.cache_read, c.cache_write_5m + c.cache_write_1h, c.thinking, c.stop_reason,
+			COALESCE((SELECT group_concat(text, char(10)) FROM (SELECT text FROM replies WHERE message_id = c.message_id ORDER BY at, uuid)), '')
+		FROM calls c WHERE c.prompt = ?`, id)
 	if err != nil {
 		return t, true, err
 	}
 	for rows.Next() {
 		sp := Span{Kind: "call", Parent: id}
-		if err := rows.Scan(&sp.ID, &sp.Agent, &sp.At, &sp.Model, &sp.Input, &sp.Output, &sp.CacheRead, &sp.CacheWrite, &sp.Thinking, &sp.StopReason); err != nil {
+		if err := rows.Scan(&sp.ID, &sp.Agent, &sp.At, &sp.Model, &sp.Input, &sp.Output, &sp.CacheRead, &sp.CacheWrite, &sp.Thinking, &sp.StopReason, &sp.Reply); err != nil {
 			rows.Close()
 			return t, true, err
 		}
