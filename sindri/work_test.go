@@ -19,8 +19,8 @@ type post struct{ Session, Agent, Label, Content string }
 type fakeNorn struct {
 	mu    sync.Mutex
 	posts []post
-	// traces is the trace each post carried, if any.
-	traces []string
+	// timings is the timing each post carried, if any.
+	timings []string
 }
 
 func (f *fakeNorn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -29,8 +29,8 @@ func (f *fakeNorn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	session := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/conversations/"), "/agent-turns")
 	f.mu.Lock()
 	f.posts = append(f.posts, post{session, body.Agent, body.Label, body.Content})
-	if id := r.Header.Get("X-Ygg-Trace"); id != "" {
-		f.traces = append(f.traces, id)
+	if id := r.Header.Get("X-Ygg-Timing"); id != "" {
+		f.timings = append(f.timings, id)
 	}
 	f.mu.Unlock()
 	w.WriteHeader(http.StatusCreated)
@@ -42,10 +42,10 @@ func (f *fakeNorn) said() []post {
 	return append([]post{}, f.posts...)
 }
 
-func (f *fakeNorn) traced() []string {
+func (f *fakeNorn) timed() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]string{}, f.traces...)
+	return append([]string{}, f.timings...)
 }
 
 func newWork(t *testing.T) (*Work, *fakeNorn) {

@@ -24,7 +24,7 @@ import (
 	"time"
 	"yggdrasil/internal/linear"
 	"yggdrasil/internal/tell"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // MaxParts is the most repositories one task spans.
@@ -65,8 +65,8 @@ func (c *NornClient) Post(ctx context.Context, session, agent, label, content st
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.Token)
-	trace.Pass(ctx, request)
-	timer := trace.Begin(ctx, "post to norn")
+	timing.Pass(ctx, request)
+	timer := timing.Begin(ctx, "post to norn")
 	response, err := c.HTTP.Do(request)
 	if err != nil {
 		timer.End(err, "")
@@ -730,8 +730,8 @@ func (w *Work) Feed(ctx context.Context) error {
 		if err != nil || binding == nil {
 			continue
 		}
-		// What is said for the message the agent works on carries its trace.
-		ctx := w.tracing(ctx, a.ID)
+		// What is said for the message the agent works on carries its timing.
+		ctx := w.timing(ctx, a.ID)
 		var fresh []string
 		lastNote := binding.NotesSeen
 		for _, n := range a.Notes {

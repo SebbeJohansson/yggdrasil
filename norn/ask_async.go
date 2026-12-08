@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // asyncLimit is how long a message taken with "async" may take in all.
@@ -77,7 +77,7 @@ func (n *Norn) askLater(request AskRequest) {
 			failed(fmt.Sprint(cause))
 		}
 	}()
-	ctx, _ = trace.Opened(ctx, n.Store.Traces)
+	ctx, _ = timing.Opened(ctx, n.Store.Timings)
 	start := time.Now()
 	response, err := n.Ask(ctx, request)
 	endMessage(ctx, start, response, err)

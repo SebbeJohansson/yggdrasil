@@ -146,9 +146,9 @@ func New(config Config, store *Store, client *llm.Client, logf func(string, ...a
 
 // Mount adds Norn's routes and loops to the part.
 func (n *Norn) Mount(p *part.Part) {
-	// A request that carries a message's trace (Sindri posting an agent's
+	// A request that carries a message's timing (Sindri posting an agent's
 	// turn) gets it on its context.
-	p.Traces, n.Store.Traces.Warn = n.Store.Traces, n.logf
+	p.Timings, n.Store.Timings.Warn = n.Store.Timings, n.logf
 	p.Handle("GET /v1/memory", n.listMemories)
 	p.Handle("POST /v1/memory", n.addMemory)
 	p.Handle("DELETE /v1/memory/{id}", n.deleteMemory)
@@ -186,7 +186,7 @@ func (n *Norn) Mount(p *part.Part) {
 	n.mountRecapNext(p)
 	n.mountRecapSettings(p)
 	n.mountWhy(p)
-	n.mountTraces(p)
+	n.mountTimings(p)
 	p.Loop("model-health", healthEvery, n.checkHealth)
 }
 
@@ -443,12 +443,12 @@ func (n *Norn) llmCalls(w http.ResponseWriter, r *http.Request) {
 }
 
 // DebugTurn is one of your messages as the debug view shows it: what
-// handled it, the dispatcher's decision, its trace and its model calls.
+// handled it, the dispatcher's decision, its timing and its model calls.
 type DebugTurn struct {
 	TurnCalls
 	Via      *string       `json:"via"`
 	Decision *DecisionView `json:"decision"`
-	Trace    *string       `json:"trace"`
+	Timing   *string       `json:"timing"`
 }
 
 // DebugTurns is each of your messages that something is known about, in
@@ -468,7 +468,7 @@ func DebugTurns(turns []Turn, calls []TurnCalls, decisions map[int64]DecisionRow
 		if !hasCalls && t.Via == nil && t.Decision == nil {
 			continue
 		}
-		entry := DebugTurn{TurnCalls: TurnCalls{Turn: t.ID, Calls: found}, Via: t.Via, Trace: t.Trace}
+		entry := DebugTurn{TurnCalls: TurnCalls{Turn: t.ID, Calls: found}, Via: t.Via, Timing: t.Timing}
 		if entry.Calls == nil {
 			entry.Calls = []StoredCall{}
 		}

@@ -12,7 +12,7 @@ import (
 	"yggdrasil/internal/contract/contracttest"
 	"yggdrasil/internal/llm"
 	"yggdrasil/internal/part"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 func spec(t *testing.T) *contract.Spec {
@@ -45,19 +45,19 @@ func TestAMessageLeavesATimelineAcrossTheParts(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("ask: %d %v", status, body)
 	}
-	id, _ := body.(map[string]any)["trace"].(string)
-	if session, _, ok := trace.Split(id); !ok || session != "s9" {
-		t.Fatalf("no trace in %v", body)
+	id, _ := body.(map[string]any)["timing"].(string)
+	if session, _, ok := timing.Split(id); !ok || session != "s9" {
+		t.Fatalf("no timing in %v", body)
 	}
-	if !slices.Contains(fake.traced, "/v1/work/code "+id) {
-		t.Fatalf("the hand-over did not carry the trace: %v", fake.traced)
+	if !slices.Contains(fake.timed, "/v1/work/code "+id) {
+		t.Fatalf("the hand-over did not carry the timing: %v", fake.timed)
 	}
 
-	status, body = call(t, p, "GET", "/v1/traces/"+id, nil)
+	status, body = call(t, p, "GET", "/v1/timings/"+id, nil)
 	if status != 200 {
-		t.Fatalf("trace: %d %v", status, body)
+		t.Fatalf("timing: %d %v", status, body)
 	}
-	meetsSpec(t, "GET", "/v1/traces/{id}", body)
+	meetsSpec(t, "GET", "/v1/timings/{id}", body)
 	timeline := body.(map[string]any)
 	if timeline["via"] != "/agent" || timeline["message"] != "fix the DM titles" {
 		t.Fatalf("got %v", timeline)
@@ -76,32 +76,32 @@ func TestAMessageLeavesATimelineAcrossTheParts(t *testing.T) {
 	// Your message in the chat carries it, for the widget to open the timeline from.
 	_, chat := call(t, p, "GET", "/v1/chat?session=s9", nil)
 	first := chat.(map[string]any)["messages"].([]any)[0].(map[string]any)
-	if first["trace"] != id {
-		t.Fatalf("the turn has no trace: %v", first)
+	if first["timing"] != id {
+		t.Fatalf("the turn has no timing: %v", first)
 	}
 
-	if status, _ := call(t, p, "GET", "/v1/traces/s9.1", nil); status != 404 {
+	if status, _ := call(t, p, "GET", "/v1/timings/s9.1", nil); status != 404 {
 		t.Fatalf("an unknown message: %d", status)
 	}
-	if status, _ := call(t, p, "GET", "/v1/traces/nope", nil); status != 400 {
+	if status, _ := call(t, p, "GET", "/v1/timings/nope", nil); status != 400 {
 		t.Fatalf("a malformed id: %d", status)
 	}
 }
 
-func TestAnAgentTurnKeepsTheTraceItWasPostedWith(t *testing.T) {
+func TestAnAgentTurnKeepsTheTimingItWasPostedWith(t *testing.T) {
 	n, _ := newNorn(t)
 	p := part.New(Name, map[string]string{contracttest.Owner: part.Owner, contracttest.Sender: "sindri"}, nil)
 	n.Mount(p)
 	request := httptest.NewRequest("POST", "/v1/conversations/s3/agent-turns", strings.NewReader(`{"agent":"a1","label":"Fix","content":"Done."}`))
 	request.Header.Set("Authorization", "Bearer "+contracttest.Sender)
-	request.Header.Set(trace.Header, "s3.42")
+	request.Header.Set(timing.Header, "s3.42")
 	recorder := httptest.NewRecorder()
 	p.ServeHTTP(recorder, request)
 	if recorder.Code != 201 {
 		t.Fatalf("got %d", recorder.Code)
 	}
 	turns, _ := n.Store.Chat(t.Context(), "s3", 0, 10)
-	if len(turns) != 1 || turns[0].Trace == nil || *turns[0].Trace != "s3.42" {
+	if len(turns) != 1 || turns[0].Timing == nil || *turns[0].Timing != "s3.42" {
 		t.Fatalf("got %+v", turns)
 	}
 }
@@ -156,7 +156,7 @@ func TestPerfGroupsStepsAndModelCalls(t *testing.T) {
 
 func TestTheDebugViewShowsTheDecisionAndWhatHandledEachMessage(t *testing.T) {
 	n, p := newNorn(t)
-	ctx := trace.With(t.Context(), n.Store.Traces, "s7.1")
+	ctx := timing.With(t.Context(), n.Store.Timings, "s7.1")
 	model := &Decision{Action: "delegate"}
 	id, _ := n.Store.LogDecision(ctx, "s7", "what is in the cycle?", "prompt", "model", model, map[string]any{"action": "answer"}, []string{"no tools needed"}, 412)
 	via := "dispatcher: answer"
@@ -177,7 +177,7 @@ func TestTheDebugViewShowsTheDecisionAndWhatHandledEachMessage(t *testing.T) {
 	}
 	first := turns[0].(map[string]any)
 	decision, _ := first["decision"].(map[string]any)
-	if first["via"] != via || first["trace"] != "s7.1" || decision == nil || decision["source"] != "model" || decision["ms"] != 412.0 ||
+	if first["via"] != via || first["timing"] != "s7.1" || decision == nil || decision["source"] != "model" || decision["ms"] != 412.0 ||
 		decision["live"].(map[string]any)["action"] != "answer" || decision["beforeGuards"].(map[string]any)["action"] != "delegate" {
 		t.Fatalf("got %v", first)
 	}

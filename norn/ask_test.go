@@ -14,7 +14,7 @@ import (
 	"yggdrasil/internal/contract/contracttest"
 	"yggdrasil/internal/llm"
 	"yggdrasil/internal/part"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // fakeSindri answers like Sindri, with one agent waiting on a tool.
@@ -22,8 +22,8 @@ type fakeSindri struct {
 	mu     sync.Mutex
 	calls  []string
 	agents []Agent
-	// traced is each call that carried a trace: its path and the trace.
-	traced []string
+	// timed is each call that carried a timing: its path and the timing.
+	timed []string
 }
 
 func (f *fakeSindri) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -33,12 +33,12 @@ func (f *fakeSindri) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	encoded, _ := json.Marshal(body)
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path+" "+string(encoded))
-	if id := r.Header.Get(trace.Header); id != "" {
-		f.traced = append(f.traced, r.URL.Path+" "+id)
+	if id := r.Header.Get(timing.Header); id != "" {
+		f.timed = append(f.timed, r.URL.Path+" "+id)
 	}
 	switch {
-	case strings.HasPrefix(r.URL.Path, "/v1/traces/"):
-		part.JSON(w, 200, map[string]any{"steps": []trace.Step{{Part: "sindri", Step: "hand-over: code", Start: time.Now().UnixMilli(), MS: 40, OK: true}}})
+	case strings.HasPrefix(r.URL.Path, "/v1/timings/"):
+		part.JSON(w, 200, map[string]any{"steps": []timing.Step{{Part: "sindri", Step: "hand-over: code", Start: time.Now().UnixMilli(), MS: 40, OK: true}}})
 	case r.URL.Path == "/v1/agents":
 		part.JSON(w, 200, f.agents)
 	case r.URL.Path == "/v1/projects":

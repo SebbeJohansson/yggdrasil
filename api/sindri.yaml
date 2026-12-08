@@ -847,7 +847,7 @@ paths:
     post:
       summary: Hand a coding task over. One agent per project, each in a worktree, all on one branch name when there are several. A project with no room waits and starts when an agent finishes.
       parameters:
-        - { $ref: "#/components/parameters/Trace" }
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -884,7 +884,7 @@ paths:
     post:
       summary: Hand a question that needs tools to a question agent across every project, or follow up the conversation's own when it is settled.
       parameters:
-        - { $ref: "#/components/parameters/Trace" }
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -911,7 +911,7 @@ paths:
     post:
       summary: Your words to an agent that has stopped. 409 while it works or waits on a tool.
       parameters:
-        - { $ref: "#/components/parameters/Trace" }
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -981,7 +981,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/Error" }
-  /v1/traces/{id}:
+  /v1/timings/{id}:
     get:
       summary: "The steps Sindri timed for one message: each hand-over, and each agent's turn from the hand-over until it settled, with its status and cost, and each post back to Norn. Norn merges them into the message's timeline."
       parameters:
@@ -995,7 +995,7 @@ paths:
                 type: object
                 required: [steps]
                 properties:
-                  steps: { type: array, items: { $ref: "#/components/schemas/TraceStep" } }
+                  steps: { type: array, items: { $ref: "#/components/schemas/TimingStep" } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/perf:
@@ -2100,8 +2100,8 @@ components:
       type: http
       scheme: bearer
   parameters:
-    Trace:
-      name: X-Ygg-Trace
+    Timing:
+      name: X-Ygg-Timing
       in: header
       description: "The message this is for (<conversation>.<epoch ms>), from Norn. Sindri times its steps for it and sends what the agent says for it back with the same header."
       schema: { type: string, pattern: "^[\\w-]{1,64}\\.\\d{1,16}$" }
@@ -2336,7 +2336,7 @@ components:
               p95Ms: { type: integer }
               costUsd: { type: [number, "null"] }
               tokens: { type: [integer, "null"] }
-    TraceStep:
+    TimingStep:
       type: object
       description: One timed piece of work for a message, in one part.
       required: [part, step, start, ms, ok, error, detail, costUsd, tokens]

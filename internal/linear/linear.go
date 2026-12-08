@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // API is Linear's GraphQL endpoint.
@@ -109,7 +109,7 @@ type Issue struct {
 
 // Issue is one issue by its key, like AI-141; ErrNotFound when there is none.
 func (c *Client) Issue(ctx context.Context, key string) (issue *Issue, err error) {
-	timer := trace.Begin(ctx, "linear: issue")
+	timer := timing.Begin(ctx, "linear: issue")
 	defer func() { timer.End(err, key) }()
 	var data struct {
 		Issue *Issue `json:"issue"`

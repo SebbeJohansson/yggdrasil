@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 var shadowStop = map[string]bool{}
@@ -194,9 +194,9 @@ func (n *Norn) shadow(ctx context.Context, decision int64, input ShadowInput) {
 	if n.Config.LayaShadowKey == "" {
 		return
 	}
-	ctx = trace.Detach(ctx)
+	ctx = timing.Detach(ctx)
 	go func() {
-		timer := trace.Begin(ctx, "shadow laya")
+		timer := timing.Begin(ctx, "shadow laya")
 		d, err := AskShadow(ctx, n.HTTP, n.Config.LayaShadowURL, n.Config.LayaShadowKey, input, 30*time.Second)
 		detail := ""
 		if err == nil {

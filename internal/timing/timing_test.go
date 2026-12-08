@@ -1,4 +1,4 @@
-package trace
+package timing
 
 import (
 	"context"
@@ -42,18 +42,18 @@ func TestAnIDIsTheConversationAndTheTime(t *testing.T) {
 	}
 }
 
-func TestStepsAreKeptForTheTraceOnTheContext(t *testing.T) {
+func TestStepsAreKeptForTheTimingOnTheContext(t *testing.T) {
 	r := recorder(t)
 	ctx, open := Opened(context.Background(), r)
-	// Nothing is kept before the trace has a name.
+	// Nothing is kept before the timing has a name.
 	Begin(ctx, "too early").End(nil, "")
 	ctx = Name(ctx, r, "s1.1")
 	if open.ID != "s1.1" || ID(ctx) != "s1.1" {
-		t.Fatalf("the open trace was not named: %q", open.ID)
+		t.Fatalf("the open timing was not named: %q", open.ID)
 	}
 	Begin(ctx, "memory recall").End(nil, "2 of 5 memories")
 	Begin(Detach(ctx), "shadow laya").End(errors.New("laya did not answer"), "")
-	Begin(context.Background(), "untraced").End(nil, "")
+	Begin(context.Background(), "untimed").End(nil, "")
 	steps, err := r.Steps(context.Background(), "s1.1")
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +66,7 @@ func TestStepsAreKeptForTheTraceOnTheContext(t *testing.T) {
 	}
 }
 
-func TestAHeaderCarriesTheTrace(t *testing.T) {
+func TestAHeaderCarriesTheTiming(t *testing.T) {
 	r := recorder(t)
 	request := httptest.NewRequest("POST", "/v1/work/ask", nil)
 	request.Header.Set(Header, "s1.5")
@@ -74,9 +74,9 @@ func TestAHeaderCarriesTheTrace(t *testing.T) {
 		t.Fatalf("the header was not read")
 	}
 	if ID(FromRequest(request, nil)) != "" {
-		t.Fatalf("a part that keeps no steps took a trace")
+		t.Fatalf("a part that keeps no steps took a timing")
 	}
-	request.Header.Set(Header, "not a trace")
+	request.Header.Set(Header, "not a timing")
 	if ID(FromRequest(request, r)) != "" {
 		t.Fatalf("a malformed header was taken")
 	}

@@ -21,7 +21,7 @@ import (
 	"yggdrasil/internal/llm"
 	"yggdrasil/internal/part"
 	"yggdrasil/internal/pseudo"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // Limits on a message.
@@ -69,8 +69,8 @@ type AskResponse struct {
 	UsedInbox bool       `json:"usedInbox"`
 	Delegated *Delegated `json:"delegated,omitempty"`
 	Via       string     `json:"via"`
-	// Trace is the message's timeline, at GET /v1/traces/{id}.
-	Trace string `json:"trace,omitempty"`
+	// Timing is the message's timeline, at GET /v1/timings/{id}.
+	Timing string `json:"timing,omitempty"`
 }
 
 const askSystem = "You are a personal assistant running locally for one person. Answer briefly and plainly. For general knowledge (facts, definitions, how-tos), answer normally from what you know. For questions about the person themselves -- their colleagues, projects, schedule -- use only what is written below; if it is not there, say you do not know. You have no tools and nothing runs after you answer: never say you will check, look, or do something."
@@ -387,7 +387,7 @@ func (n *Norn) Ask(ctx context.Context, request AskRequest) (AskResponse, error)
 		session = newSessionID()
 	}
 	ctx = llm.WithExchange(ctx, session, now)
-	ctx = trace.Name(ctx, n.Store.Traces, trace.NewID(session, now))
+	ctx = timing.Name(ctx, n.Store.Timings, timing.NewID(session, now))
 	if request.Communication != "" {
 		_ = n.Store.SetSessionSetting(ctx, "communication", session, request.Communication)
 	}
@@ -898,10 +898,10 @@ func (n *Norn) askRoute(w http.ResponseWriter, r *http.Request) {
 	if request.Session != "" {
 		defer n.askLocks.lock(request.Session)()
 	}
-	ctx, traced := trace.Opened(r.Context(), n.Store.Traces)
+	ctx, timed := timing.Opened(r.Context(), n.Store.Timings)
 	start := time.Now()
 	response, err := n.Ask(ctx, request)
-	response.Trace = traced.ID
+	response.Timing = timed.ID
 	endMessage(ctx, start, response, err)
 	if err != nil {
 		part.Error(w, http.StatusBadGateway, err.Error())

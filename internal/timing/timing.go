@@ -1,14 +1,14 @@
-// Package trace follows one message through the parts. Norn mints an ID when
+// Package timing follows one message through the parts. Norn mints an ID when
 // the message comes in; inside a part it rides on the context, and between
-// parts in the X-Ygg-Trace header. Each part times what it does for the
+// parts in the X-Ygg-Timing header. Each part times what it does for the
 // message (a step) and keeps the steps in a small table in its own database.
-// GET /v1/traces/{id} on Norn puts them together into the message's
+// GET /v1/timings/{id} on Norn puts them together into the message's
 // timeline, and the same records, grouped, are each part's GET /v1/perf.
 //
 // The ID is the conversation and the time the message came in, which is also
 // how the model calls are kept (llm.WithExchange), so Norn finds a message's
 // calls from its ID alone.
-package trace
+package timing
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 )
 
 // Header carries the ID from one part to the next.
-const Header = "X-Ygg-Trace"
+const Header = "X-Ygg-Timing"
 
 // Keep is how long steps are kept.
 const Keep = 30 * 24 * time.Hour
@@ -33,7 +33,7 @@ func NewID(session string, at time.Time) string {
 	return session + "." + strconv.FormatInt(at.UnixMilli(), 10)
 }
 
-// Valid is whether id is a trace ID.
+// Valid is whether id is a timing ID.
 func Valid(id string) bool { return pattern.MatchString(id) }
 
 // Split is the conversation and the time (epoch ms) in an ID.
@@ -74,7 +74,7 @@ type Recorder struct {
 const schema = `
 CREATE TABLE IF NOT EXISTS steps (
 	id INTEGER PRIMARY KEY,
-	trace TEXT NOT NULL,
+	timing TEXT NOT NULL,
 	step TEXT NOT NULL,
 	start INTEGER NOT NULL,
 	ms INTEGER NOT NULL,
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS steps (
 	detail TEXT,
 	cost REAL
 );
-CREATE INDEX IF NOT EXISTS steps_by_trace ON steps (trace);
+CREATE INDEX IF NOT EXISTS steps_by_timing ON steps (timing);
 CREATE INDEX IF NOT EXISTS steps_by_start ON steps (start);
 `
 
@@ -96,22 +96,22 @@ func Open(db *sql.DB, part string) (*Recorder, error) {
 }
 
 // Add keeps a step, and drops steps older than Keep.
-func (r *Recorder) Add(ctx context.Context, trace string, s Step) error {
+func (r *Recorder) Add(ctx context.Context, timing string, s Step) error {
 	ok := 0
 	if s.OK {
 		ok = 1
 	}
-	if _, err := r.db.ExecContext(ctx, `INSERT INTO steps (trace, step, start, ms, ok, error, detail, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		trace, s.Step, s.Start, s.MS, ok, s.Error, s.Detail, s.CostUSD); err != nil {
+	if _, err := r.db.ExecContext(ctx, `INSERT INTO steps (timing, step, start, ms, ok, error, detail, cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		timing, s.Step, s.Start, s.MS, ok, s.Error, s.Detail, s.CostUSD); err != nil {
 		return err
 	}
 	_, err := r.db.ExecContext(ctx, `DELETE FROM steps WHERE start < ?`, r.now().Add(-Keep).UnixMilli())
 	return err
 }
 
-// Steps is a trace's steps in this part, in the order they started.
-func (r *Recorder) Steps(ctx context.Context, trace string) ([]Step, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT step, start, ms, ok, error, detail, cost FROM steps WHERE trace = ? ORDER BY start, id`, trace)
+// Steps is a timing's steps in this part, in the order they started.
+func (r *Recorder) Steps(ctx context.Context, timing string) ([]Step, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT step, start, ms, ok, error, detail, cost FROM steps WHERE timing = ? ORDER BY start, id`, timing)
 	if err != nil {
 		return nil, err
 	}
@@ -131,29 +131,29 @@ func (r *Recorder) Steps(ctx context.Context, trace string) ([]Step, error) {
 
 type key struct{}
 
-// Trace is the message a request or a piece of work is for.
-type Trace struct {
-	// ID is empty while the trace is open and not yet named.
+// Timing is the message a request or a piece of work is for.
+type Timing struct {
+	// ID is empty while the timing is open and not yet named.
 	ID  string
 	rec *Recorder
 }
 
 // With marks ctx as work for the message id, kept by rec.
 func With(ctx context.Context, rec *Recorder, id string) context.Context {
-	return context.WithValue(ctx, key{}, &Trace{ID: id, rec: rec})
+	return context.WithValue(ctx, key{}, &Timing{ID: id, rec: rec})
 }
 
-// Opened starts a trace whose ID is not known yet: a route opens it before
+// Opened starts a timing whose ID is not known yet: a route opens it before
 // the code that knows the conversation names it (Name).
-func Opened(ctx context.Context, rec *Recorder) (context.Context, *Trace) {
-	t := &Trace{rec: rec}
+func Opened(ctx context.Context, rec *Recorder) (context.Context, *Timing) {
+	t := &Timing{rec: rec}
 	return context.WithValue(ctx, key{}, t), t
 }
 
-// Name gives the open trace on ctx its ID, or starts a trace with that ID
+// Name gives the open timing on ctx its ID, or starts a timing with that ID
 // when there is none open.
 func Name(ctx context.Context, rec *Recorder, id string) context.Context {
-	if t, ok := ctx.Value(key{}).(*Trace); ok && t.ID == "" {
+	if t, ok := ctx.Value(key{}).(*Timing); ok && t.ID == "" {
 		t.ID = id
 		if t.rec == nil {
 			t.rec = rec
@@ -163,25 +163,25 @@ func Name(ctx context.Context, rec *Recorder, id string) context.Context {
 	return With(ctx, rec, id)
 }
 
-// ID is the trace ctx carries; empty for none.
+// ID is the timing ctx carries; empty for none.
 func ID(ctx context.Context) string {
-	if t, ok := ctx.Value(key{}).(*Trace); ok {
+	if t, ok := ctx.Value(key{}).(*Timing); ok {
 		return t.ID
 	}
 	return ""
 }
 
 // Detach is a context that outlives ctx (for work in the background) and
-// carries its trace.
+// carries its timing.
 func Detach(ctx context.Context) context.Context {
 	detached := context.Background()
-	if t, ok := ctx.Value(key{}).(*Trace); ok {
+	if t, ok := ctx.Value(key{}).(*Timing); ok {
 		detached = context.WithValue(detached, key{}, t)
 	}
 	return detached
 }
 
-// FromRequest is the request's context with the trace its header names,
+// FromRequest is the request's context with the timing its header names,
 // kept by rec. A missing or malformed header, or no rec, leaves it as it is.
 func FromRequest(r *http.Request, rec *Recorder) context.Context {
 	id := r.Header.Get(Header)
@@ -191,7 +191,7 @@ func FromRequest(r *http.Request, rec *Recorder) context.Context {
 	return With(r.Context(), rec, id)
 }
 
-// Pass sets the header on a request to another part, when ctx has a trace.
+// Pass sets the header on a request to another part, when ctx has a timing.
 func Pass(ctx context.Context, request *http.Request) {
 	if id := ID(ctx); id != "" {
 		request.Header.Set(Header, id)
@@ -201,15 +201,15 @@ func Pass(ctx context.Context, request *http.Request) {
 // Timer is a step being timed.
 type Timer struct {
 	ctx   context.Context
-	t     *Trace
+	t     *Timing
 	step  string
 	start time.Time
 }
 
-// Begin starts timing a step. Without a trace on ctx it times nothing, and
+// Begin starts timing a step. Without a timing on ctx it times nothing, and
 // End does nothing.
 func Begin(ctx context.Context, step string) *Timer {
-	t, ok := ctx.Value(key{}).(*Trace)
+	t, ok := ctx.Value(key{}).(*Timing)
 	if !ok || t.ID == "" || t.rec == nil {
 		return nil
 	}
@@ -237,9 +237,9 @@ func (t *Timer) EndCost(err error, detail string, cost *float64) {
 	Record(t.ctx, s)
 }
 
-// Record keeps a step timed elsewhere for the trace on ctx.
+// Record keeps a step timed elsewhere for the timing on ctx.
 func Record(ctx context.Context, s Step) {
-	t, ok := ctx.Value(key{}).(*Trace)
+	t, ok := ctx.Value(key{}).(*Timing)
 	if !ok || t.ID == "" || t.rec == nil {
 		return
 	}

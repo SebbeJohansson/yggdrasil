@@ -676,9 +676,9 @@ func newSession() string {
 
 // MountWork adds the routes for work, the ledger, approvals, settings and goals.
 func (w *Work) MountWork(p *part.Part) {
-	// A hand-over from Norn carries the message's trace (internal/trace).
-	p.Traces, w.Store.Traces.Warn = w.Store.Traces, w.logf
-	w.mountTraces(p)
+	// A hand-over from Norn carries the message's timing (internal/timing).
+	p.Timings, w.Store.Timings.Warn = w.Store.Timings, w.logf
+	w.mountTimings(p)
 	p.Handle("POST /v1/work/code", w.codeRoute)
 	p.Handle("POST /v1/work/ask", w.askRoute)
 	p.Handle("POST /v1/work/reply", w.replyRoute)

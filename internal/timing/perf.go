@@ -1,4 +1,4 @@
-package trace
+package timing
 
 // Each part's performance: its steps, grouped by name, over a window back
 // from now (GET /v1/perf).

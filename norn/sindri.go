@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // Agent is a coding or question agent as Sindri lists it.
@@ -97,8 +97,8 @@ func (c *SindriClient) callWithin(ctx context.Context, limit time.Duration, meth
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	trace.Pass(ctx, request)
-	timer := trace.Begin(ctx, "sindri: "+method+" "+routeOf(path))
+	timing.Pass(ctx, request)
+	timer := timing.Begin(ctx, "sindri: "+method+" "+routeOf(path))
 	response, err := c.HTTP.Do(request)
 	if err != nil {
 		timer.End(err, "")
@@ -128,7 +128,7 @@ func (c *SindriClient) callWithin(ctx context.Context, limit time.Duration, meth
 }
 
 // idsAfter is the parts of Sindri's paths an id follows.
-var idsAfter = map[string]bool{"agents": true, "permissions": true, "traces": true, "goals": true}
+var idsAfter = map[string]bool{"agents": true, "permissions": true, "timings": true, "goals": true}
 
 // routeOf is a path as a step names it: without the query, and with ids as {id}.
 func routeOf(path string) string {

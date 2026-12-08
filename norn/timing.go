@@ -2,8 +2,8 @@ package norn
 
 // A message's timeline: what Norn did for it, step by step, the model calls
 // it made, the dispatch decision, and what Sindri did after the hand-over.
-// The trace ID is minted in Ask (internal/trace); each step is kept as it
-// ends, and GET /v1/traces/{id} puts them together.
+// The timing ID is minted in Ask (internal/timing); each step is kept as it
+// ends, and GET /v1/timings/{id} puts them together.
 
 import (
 	"context"
@@ -17,12 +17,12 @@ import (
 	"time"
 
 	"yggdrasil/internal/part"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // inboxFor is the inbox lines for a question, timed.
 func (n *Norn) inboxFor(ctx context.Context, question string, now time.Time) []string {
-	timer := trace.Begin(ctx, "inbox")
+	timer := timing.Begin(ctx, "inbox")
 	lines := n.Inbox.InboxForQuestion(question, now)
 	timer.End(nil, linesDetail(lines, "not about the inbox"))
 	return lines
@@ -30,7 +30,7 @@ func (n *Norn) inboxFor(ctx context.Context, question string, now time.Time) []s
 
 // calendarFor is the calendar lines for a question, timed.
 func (n *Norn) calendarFor(ctx context.Context, question string, now time.Time) []string {
-	timer := trace.Begin(ctx, "calendar")
+	timer := timing.Begin(ctx, "calendar")
 	lines := n.calendarLines(question, now)
 	timer.End(nil, linesDetail(lines, "not about the calendar"))
 	return lines
@@ -45,17 +45,17 @@ func linesDetail(lines []string, none string) string {
 
 // endMessage keeps the whole message as one step: how long it took, and what handled it.
 func endMessage(ctx context.Context, start time.Time, response AskResponse, err error) {
-	s := trace.Step{Step: "message", Start: start.UnixMilli(), MS: time.Since(start).Milliseconds(), OK: err == nil}
+	s := timing.Step{Step: "message", Start: start.UnixMilli(), MS: time.Since(start).Milliseconds(), OK: err == nil}
 	if err != nil {
 		text := err.Error()
 		s.Error = &text
 	} else if response.Via != "" {
 		s.Detail = &response.Via
 	}
-	trace.Record(ctx, s)
+	timing.Record(ctx, s)
 }
 
-// Timeline is GET /v1/traces/{id}: one message from start to end.
+// Timeline is GET /v1/timings/{id}: one message from start to end.
 type Timeline struct {
 	ID      string `json:"id"`
 	Session string `json:"session"`
@@ -66,17 +66,17 @@ type Timeline struct {
 	// Decision is the dispatcher's, when it decided.
 	Decision *DecisionView `json:"decision"`
 	// Steps is every step in every part, model calls included, in the order they started.
-	Steps []trace.Step `json:"steps"`
+	Steps []timing.Step `json:"steps"`
 	// Sindri is why Sindri's steps are missing; nil when they are not.
 	Sindri *string `json:"sindri"`
 }
 
-// TracedTurn is your message that started a trace; nil when there is none.
-func (s *Store) TracedTurn(ctx context.Context, id string) (*Turn, error) {
+// TimedTurn is your message that started a timing; nil when there is none.
+func (s *Store) TimedTurn(ctx context.Context, id string) (*Turn, error) {
 	var t Turn
-	err := s.db.QueryRowContext(ctx, `SELECT id, role, content, at, author, label, decision, via, trace FROM turns
-		WHERE trace = ? AND role = 'user' AND author IS NULL ORDER BY id LIMIT 1`, id).
-		Scan(&t.ID, &t.Role, &t.Content, &t.At, &t.Author, &t.Label, &t.Decision, &t.Via, &t.Trace)
+	err := s.db.QueryRowContext(ctx, `SELECT id, role, content, at, author, label, decision, via, timing FROM turns
+		WHERE timing = ? AND role = 'user' AND author IS NULL ORDER BY id LIMIT 1`, id).
+		Scan(&t.ID, &t.Role, &t.Content, &t.At, &t.Author, &t.Label, &t.Decision, &t.Via, &t.Timing)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -107,9 +107,9 @@ func (s *Store) DecisionsIn(ctx context.Context, session string) (map[int64]Deci
 }
 
 // CallStep is a model call as a step of its message.
-func CallStep(c StoredCall) trace.Step {
+func CallStep(c StoredCall) timing.Step {
 	detail := c.Backend + " · " + c.Model
-	s := trace.Step{Part: Name, Step: "model: " + c.Purpose, Start: c.At, MS: c.TotalMS, OK: c.Error == nil, Error: c.Error, Detail: &detail}
+	s := timing.Step{Part: Name, Step: "model: " + c.Purpose, Start: c.At, MS: c.TotalMS, OK: c.Error == nil, Error: c.Error, Detail: &detail}
 	if c.PromptTokens != nil || c.OutputTokens != nil {
 		tokens := 0
 		if c.PromptTokens != nil {
@@ -123,22 +123,22 @@ func CallStep(c StoredCall) trace.Step {
 	return s
 }
 
-// Trace is Sindri's steps for a message.
-func (c *SindriClient) Trace(ctx context.Context, id string) ([]trace.Step, error) {
+// Timing is Sindri's steps for a message.
+func (c *SindriClient) Timing(ctx context.Context, id string) ([]timing.Step, error) {
 	var body struct {
-		Steps []trace.Step `json:"steps"`
+		Steps []timing.Step `json:"steps"`
 	}
-	if err := c.call(ctx, http.MethodGet, "/v1/traces/"+url.PathEscape(id), nil, &body); err != nil {
+	if err := c.call(ctx, http.MethodGet, "/v1/timings/"+url.PathEscape(id), nil, &body); err != nil {
 		return nil, err
 	}
 	return body.Steps, nil
 }
 
-// TraceTimeline puts a message's trace together; nil when nothing is known about it.
-func (n *Norn) TraceTimeline(ctx context.Context, id string) (*Timeline, error) {
-	session, at, _ := trace.Split(id)
-	t := &Timeline{ID: id, Session: session, At: at, Steps: []trace.Step{}}
-	steps, err := n.Store.Traces.Steps(ctx, id)
+// MessageTimeline puts a message's timing together; nil when nothing is known about it.
+func (n *Norn) MessageTimeline(ctx context.Context, id string) (*Timeline, error) {
+	session, at, _ := timing.Split(id)
+	t := &Timeline{ID: id, Session: session, At: at, Steps: []timing.Step{}}
+	steps, err := n.Store.Timings.Steps(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (n *Norn) TraceTimeline(ctx context.Context, id string) (*Timeline, error) 
 			t.Steps = append(t.Steps, CallStep(c))
 		}
 	}
-	turn, err := n.Store.TracedTurn(ctx, id)
+	turn, err := n.Store.TimedTurn(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (n *Norn) TraceTimeline(ctx context.Context, id string) (*Timeline, error) 
 		}
 	}
 	if n.Sindri.On() {
-		theirs, err := n.Sindri.Trace(ctx, id)
+		theirs, err := n.Sindri.Timing(ctx, id)
 		if err != nil {
 			why := err.Error()
 			t.Sindri = &why
@@ -184,13 +184,13 @@ func (n *Norn) TraceTimeline(ctx context.Context, id string) (*Timeline, error) 
 	return t, nil
 }
 
-func (n *Norn) traceRoute(w http.ResponseWriter, r *http.Request) {
+func (n *Norn) timingRoute(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if !trace.Valid(id) {
-		part.Error(w, http.StatusBadRequest, "not a trace id: <conversation>.<epoch ms>")
+	if !timing.Valid(id) {
+		part.Error(w, http.StatusBadRequest, "not a timing id: <conversation>.<epoch ms>")
 		return
 	}
-	timeline, err := n.TraceTimeline(r.Context(), id)
+	timeline, err := n.MessageTimeline(r.Context(), id)
 	if err != nil {
 		n.fail(w, err)
 		return
@@ -202,8 +202,8 @@ func (n *Norn) traceRoute(w http.ResponseWriter, r *http.Request) {
 	part.JSON(w, http.StatusOK, timeline)
 }
 
-// CallSamples is every model call since a time (epoch ms), by purpose, for trace.Summarize.
-func (s *Store) CallSamples(ctx context.Context, since int64) ([]trace.Sample, error) {
+// CallSamples is every model call since a time (epoch ms), by purpose, for timing.Summarize.
+func (s *Store) CallSamples(ctx context.Context, since int64) ([]timing.Sample, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT purpose, backend || ' · ' || model, total_ms, error IS NULL,
 		CASE WHEN prompt_tokens IS NULL AND output_tokens IS NULL THEN NULL ELSE coalesce(prompt_tokens, 0) + coalesce(output_tokens, 0) END
 		FROM llm_calls WHERE at >= ?`, since)
@@ -211,9 +211,9 @@ func (s *Store) CallSamples(ctx context.Context, since int64) ([]trace.Sample, e
 		return nil, err
 	}
 	defer rows.Close()
-	samples := []trace.Sample{}
+	samples := []timing.Sample{}
 	for rows.Next() {
-		var sample trace.Sample
+		var sample timing.Sample
 		if err := rows.Scan(&sample.Name, &sample.Detail, &sample.MS, &sample.OK, &sample.Tokens); err != nil {
 			return nil, err
 		}
@@ -223,9 +223,9 @@ func (s *Store) CallSamples(ctx context.Context, since int64) ([]trace.Sample, e
 }
 
 // Perf is how Norn did since a time: its steps, and its model calls by purpose.
-func (n *Norn) Perf(ctx context.Context, since int64) (trace.Perf, error) {
-	perf := trace.Perf{Part: Name, Since: since}
-	steps, err := n.Store.Traces.Samples(ctx, since)
+func (n *Norn) Perf(ctx context.Context, since int64) (timing.Perf, error) {
+	perf := timing.Perf{Part: Name, Since: since}
+	steps, err := n.Store.Timings.Samples(ctx, since)
 	if err != nil {
 		return perf, err
 	}
@@ -233,14 +233,14 @@ func (n *Norn) Perf(ctx context.Context, since int64) (trace.Perf, error) {
 	if err != nil {
 		return perf, err
 	}
-	perf.Stats = append(trace.Summarize("step", steps), trace.Summarize("model", calls)...)
+	perf.Stats = append(timing.Summarize("step", steps), timing.Summarize("model", calls)...)
 	return perf, nil
 }
 
-func (n *Norn) mountTraces(p *part.Part) {
-	p.Handle("GET /v1/traces/{id}", n.traceRoute)
+func (n *Norn) mountTimings(p *part.Part) {
+	p.Handle("GET /v1/timings/{id}", n.timingRoute)
 	p.Handle("GET /v1/perf", func(w http.ResponseWriter, r *http.Request) {
-		since, err := trace.Since(r, time.Now())
+		since, err := timing.Since(r, time.Now())
 		if err != nil {
 			part.Error(w, http.StatusBadRequest, err.Error())
 			return

@@ -1,4 +1,4 @@
-package trace
+package timing
 
 import (
 	"net/http/httptest"

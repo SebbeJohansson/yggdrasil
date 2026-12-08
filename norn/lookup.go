@@ -18,7 +18,7 @@ import (
 
 	"yggdrasil/internal/llm"
 	"yggdrasil/internal/mcp"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 // LookupServer is an MCP server Norn may read from.
@@ -216,7 +216,7 @@ func (l *Lookup) runTool(ctx context.Context, owner map[string]LookupServer, nam
 		return "Error: there is no tool named " + name + "."
 	}
 	*used = append(*used, name)
-	timer := trace.Begin(ctx, "mcp: "+name)
+	timer := timing.Begin(ctx, "mcp: "+name)
 	result, err := s.Client.Call(ctx, strings.TrimPrefix(name, s.Name+"__"), args)
 	timer.End(err, "")
 	if err != nil {
@@ -239,7 +239,7 @@ func (a *asker) lookedUp() *AskResponse {
 	if len(servers) == 0 {
 		return nil
 	}
-	timer := trace.Begin(a.ctx, "lookup")
+	timer := timing.Begin(a.ctx, "lookup")
 	found := l.Run(a.ctx, a.question, "", a.history, servers, a.n.logf)
 	if found.HandOff != "" {
 		timer.End(nil, "handed on: "+found.HandOff)

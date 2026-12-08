@@ -11,7 +11,7 @@ import (
 	"yggdrasil/internal/contract"
 	"yggdrasil/internal/contract/contracttest"
 	"yggdrasil/internal/part"
-	"yggdrasil/internal/trace"
+	"yggdrasil/internal/timing"
 )
 
 func serve(t *testing.T, p *part.Part, method, path string, body any, headers map[string]string) (int, any) {
@@ -32,34 +32,34 @@ func serve(t *testing.T, p *part.Part, method, path string, body any, headers ma
 	return recorder.Code, decoded
 }
 
-func TestAHandOverIsTracedUntilTheAgentSettles(t *testing.T) {
+func TestAHandOverIsTimedUntilTheAgentSettles(t *testing.T) {
 	w, norn := newWork(t)
 	p := part.New(Name, contracttest.Tokens(), nil)
 	w.MountWork(p)
 	id := "s1.1700000000000"
 	status, body := serve(t, p, "POST", "/v1/work/code", map[string]any{"session": "s1", "prompt": "change the work file", "name": "Change work", "projects": []string{"demo"}},
-		map[string]string{trace.Header: id})
+		map[string]string{timing.Header: id})
 	if status != 200 {
 		t.Fatalf("code: %d %v", status, body)
 	}
 	agent := body.(map[string]any)["parts"].([]any)[0].(map[string]any)["agentId"].(string)
 	feedUntil(t, w, func() bool {
-		tied, _ := w.Store.AgentTraceOf(agent)
+		tied, _ := w.Store.AgentTimingOf(agent)
 		return tied == nil && len(norn.said()) > 0
 	})
-	if !slices.Contains(norn.traced(), id) {
-		t.Fatalf("the agent's message went back without the trace: %v", norn.traced())
+	if !slices.Contains(norn.timed(), id) {
+		t.Fatalf("the agent's message went back without the timing: %v", norn.timed())
 	}
 
-	status, body = serve(t, p, "GET", "/v1/traces/"+id, nil, nil)
+	status, body = serve(t, p, "GET", "/v1/timings/"+id, nil, nil)
 	if status != 200 {
-		t.Fatalf("trace: %d %v", status, body)
+		t.Fatalf("timing: %d %v", status, body)
 	}
 	spec, err := contract.Load(Name, api.Spec(Name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, _, _ := spec.Response("GET", "/v1/traces/{id}", 200)
+	schema, _, _ := spec.Response("GET", "/v1/timings/{id}", 200)
 	if err := spec.Validate(schema, body); err != nil {
 		t.Fatal(err)
 	}
