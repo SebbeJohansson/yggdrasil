@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"yggdrasil/internal/llm"
 	"yggdrasil/internal/mcp"
+	"yggdrasil/internal/timing"
 )
 
 // LookupServer is an MCP server Norn may read from.
@@ -214,7 +216,9 @@ func (l *Lookup) runTool(ctx context.Context, owner map[string]LookupServer, nam
 		return "Error: there is no tool named " + name + "."
 	}
 	*used = append(*used, name)
+	timer := timing.Begin(ctx, "mcp: "+name)
 	result, err := s.Client.Call(ctx, strings.TrimPrefix(name, s.Name+"__"), args)
+	timer.End(err, "")
 	if err != nil {
 		return "Error: " + err.Error()
 	}
@@ -235,12 +239,15 @@ func (a *asker) lookedUp() *AskResponse {
 	if len(servers) == 0 {
 		return nil
 	}
+	timer := timing.Begin(a.ctx, "lookup")
 	found := l.Run(a.ctx, a.question, "", a.history, servers, a.n.logf)
 	if found.HandOff != "" {
+		timer.End(nil, "handed on: "+found.HandOff)
 		a.n.logf("lookup handed on (%s): %s", found.HandOff, a.question)
 		return nil
 	}
 	tools := slices.Compact(slices.Sorted(slices.Values(found.Tools)))
+	timer.End(nil, "answered with "+strconv.Itoa(len(found.Tools))+" tool calls")
 	via := "lookup: no tools"
 	if len(tools) > 0 {
 		via = "lookup: " + strings.Join(tools, ", ")

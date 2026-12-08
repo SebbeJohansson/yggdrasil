@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"yggdrasil/internal/timing"
 )
 
 // Agent is a coding or question agent as Sindri lists it.
@@ -95,12 +97,20 @@ func (c *SindriClient) callWithin(ctx context.Context, limit time.Duration, meth
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
+	timing.Pass(ctx, request)
+	timer := timing.Begin(ctx, "sindri: "+method+" "+routeOf(path))
 	response, err := c.HTTP.Do(request)
 	if err != nil {
+		timer.End(err, "")
 		return &SindriError{Status: 502, Message: "Sindri is not reachable: " + err.Error()}
 	}
 	defer response.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(response.Body, 8<<20))
+	if response.StatusCode >= 300 {
+		timer.End(fmt.Errorf("answered %d", response.StatusCode), clipText(string(data), 200))
+	} else {
+		timer.End(nil, "")
+	}
 	if response.StatusCode >= 300 {
 		var refusal struct {
 			Error string `json:"error"`
@@ -115,6 +125,21 @@ func (c *SindriClient) callWithin(ctx context.Context, limit time.Duration, meth
 		return nil
 	}
 	return json.Unmarshal(data, into)
+}
+
+// idsAfter is the parts of Sindri's paths an id follows.
+var idsAfter = map[string]bool{"agents": true, "permissions": true, "timings": true, "goals": true}
+
+// routeOf is a path as a step names it: without the query, and with ids as {id}.
+func routeOf(path string) string {
+	path, _, _ = strings.Cut(path, "?")
+	segments := strings.Split(path, "/")
+	for i := len(segments) - 1; i > 0; i-- {
+		if idsAfter[segments[i-1]] {
+			segments[i] = "{id}"
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 // Agents is every agent, the most recently active first.

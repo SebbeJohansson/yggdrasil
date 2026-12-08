@@ -20,6 +20,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"yggdrasil/internal/llm"
+	"yggdrasil/internal/timing"
 )
 
 const (
@@ -45,7 +46,10 @@ CREATE TABLE IF NOT EXISTS turns (
 	-- On yours: what handled it, e.g. "dispatcher: delegate".
 	via TEXT,
 	-- On an agent's: when you read it.
-	read_at INTEGER
+	read_at INTEGER,
+	-- The message it belongs to (internal/timing), on yours, Norn's answer
+	-- and what an agent said for it.
+	timing TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_by_session ON turns (session, id);
 CREATE INDEX IF NOT EXISTS turns_by_author ON turns (author, id);
@@ -134,6 +138,8 @@ CREATE TABLE IF NOT EXISTS conversation_pins (session TEXT PRIMARY KEY, at INTEG
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	// Timings is the steps Norn timed for each message.
+	Timings *timing.Recorder
 }
 
 // OpenStore opens (and creates) the database; ":memory:" for tests.
@@ -157,7 +163,29 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("norn schema: %w", err)
 	}
-	return &Store{db: db, now: time.Now}, nil
+	if err := addColumn(db, "turns", "timing", "TEXT"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	timings, err := timing.Open(db, Name)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db, now: time.Now, Timings: timings}, nil
+}
+
+// addColumn adds a column a database made before it was there lacks.
+func addColumn(db *sql.DB, table, column, kind string) error {
+	var found int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&found); err != nil {
+		return err
+	}
+	if found > 0 {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + kind)
+	return err
 }
 
 // Close closes the database.
@@ -325,9 +353,18 @@ type Turn struct {
 	Decision *int64 `json:"decision"`
 	// Via is, on yours, what handled it.
 	Via *string `json:"via"`
+	// Timing is the message it belongs to, for its timeline (GET /v1/timings/{id}).
+	Timing *string `json:"timing"`
 }
 
-// AddTurn adds your message or Norn's to a conversation, and returns its id.
+// timingOf is the timing on ctx, or NULL.
+func timingOf(ctx context.Context) any {
+	if id := timing.ID(ctx); id != "" {
+		return id
+	}
+	return nil
+}
+
 // LastTurnID is the newest turn's id in a conversation, 0 for none.
 func (s *Store) LastTurnID(ctx context.Context, session string) (int64, error) {
 	var id int64
@@ -335,9 +372,11 @@ func (s *Store) LastTurnID(ctx context.Context, session string) (int64, error) {
 	return id, err
 }
 
+// AddTurn adds your message or Norn's to a conversation, and returns its id.
+// It belongs to the message timed on ctx, if any.
 func (s *Store) AddTurn(ctx context.Context, session, role, content string, label *string, decision *int64, via *string) (int64, error) {
-	result, err := s.db.ExecContext(ctx, `INSERT INTO turns (session, role, content, at, label, decision, via) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		session, role, content, s.ms(), label, decision, via)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO turns (session, role, content, at, label, decision, via, timing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		session, role, content, s.ms(), label, decision, via, timingOf(ctx))
 	if err != nil {
 		return 0, err
 	}
@@ -348,7 +387,7 @@ func (s *Store) AddTurn(ctx context.Context, session, role, content string, labe
 // unread until you read it.
 func (s *Store) AddAgentTurn(ctx context.Context, session, agent, label, content string) (int64, error) {
 	at := s.ms()
-	result, err := s.db.ExecContext(ctx, `INSERT INTO turns (session, role, content, at, author, label) VALUES (?, 'assistant', ?, ?, ?, ?)`, session, content, at, agent, label)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO turns (session, role, content, at, author, label, timing) VALUES (?, 'assistant', ?, ?, ?, ?, ?)`, session, content, at, agent, label, timingOf(ctx))
 	if err != nil {
 		return 0, err
 	}
@@ -360,7 +399,7 @@ func (s *Store) AddAgentTurn(ctx context.Context, session, agent, label, content
 
 // Chat is a conversation after turn `after`, oldest first.
 func (s *Store) Chat(ctx context.Context, session string, after int64, limit int) ([]Turn, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, role, content, at, author, label, decision, via FROM turns WHERE session = ? AND id > ? ORDER BY id LIMIT ?`, session, after, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, role, content, at, author, label, decision, via, timing FROM turns WHERE session = ? AND id > ? ORDER BY id LIMIT ?`, session, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +407,7 @@ func (s *Store) Chat(ctx context.Context, session string, after int64, limit int
 	turns := []Turn{}
 	for rows.Next() {
 		var t Turn
-		if err := rows.Scan(&t.ID, &t.Role, &t.Content, &t.At, &t.Author, &t.Label, &t.Decision, &t.Via); err != nil {
+		if err := rows.Scan(&t.ID, &t.Role, &t.Content, &t.At, &t.Author, &t.Label, &t.Decision, &t.Via, &t.Timing); err != nil {
 			return nil, err
 		}
 		turns = append(turns, t)
@@ -378,7 +417,7 @@ func (s *Store) Chat(ctx context.Context, session string, after int64, limit int
 
 // RecentTurns is the last limit turns of a conversation, oldest first.
 func (s *Store) RecentTurns(ctx context.Context, session string, limit int) ([]Turn, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, role, content, at, author, label, decision, via FROM turns WHERE session = ? ORDER BY id DESC LIMIT ?`, session, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, role, content, at, author, label, decision, via, timing FROM turns WHERE session = ? ORDER BY id DESC LIMIT ?`, session, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -386,7 +425,7 @@ func (s *Store) RecentTurns(ctx context.Context, session string, limit int) ([]T
 	var turns []Turn
 	for rows.Next() {
 		var t Turn
-		if err := rows.Scan(&t.ID, &t.Role, &t.Content, &t.At, &t.Author, &t.Label, &t.Decision, &t.Via); err != nil {
+		if err := rows.Scan(&t.ID, &t.Role, &t.Content, &t.At, &t.Author, &t.Label, &t.Decision, &t.Via, &t.Timing); err != nil {
 			return nil, err
 		}
 		turns = append([]Turn{t}, turns...)

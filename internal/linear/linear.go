@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"yggdrasil/internal/timing"
 )
 
 // API is Linear's GraphQL endpoint.
@@ -106,11 +108,13 @@ type Issue struct {
 }
 
 // Issue is one issue by its key, like AI-141; ErrNotFound when there is none.
-func (c *Client) Issue(ctx context.Context, key string) (*Issue, error) {
+func (c *Client) Issue(ctx context.Context, key string) (issue *Issue, err error) {
+	timer := timing.Begin(ctx, "linear: issue")
+	defer func() { timer.End(err, key) }()
 	var data struct {
 		Issue *Issue `json:"issue"`
 	}
-	err := c.query(ctx, 5*time.Second,
+	err = c.query(ctx, 5*time.Second,
 		`query($id: String!) { issue(id: $id) { identifier title url state { name type } assignee { name } completedAt canceledAt updatedAt } }`,
 		map[string]any{"id": key}, &data)
 	if err != nil {

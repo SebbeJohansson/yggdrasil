@@ -365,7 +365,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/chat/llm-calls:
     get:
-      summary: The model calls each of your messages caused, with what was sent, the reply and the thinking. For the chat's debug view.
+      summary: "For the chat's debug view, each of your messages that something is known about: the model calls it caused (with what was sent, the reply and the thinking), what handled it, the dispatcher's decision and its timing."
       parameters:
         - { name: session, in: query, required: true, example: s1, schema: { type: string, pattern: "^[\\w-]{1,64}$" } }
       responses:
@@ -381,10 +381,13 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [turn, calls]
+                      required: [turn, calls, via, decision, timing]
                       properties:
                         turn: { type: integer }
                         calls: { type: array, items: { $ref: "#/components/schemas/LlmCall" } }
+                        via: { type: [string, "null"], description: "What handled it: dispatcher: delegate, rule: approval, local model…" }
+                        decision: { type: [object, "null"], description: "The dispatcher's decision (source, the live pick and the model's own before the guards, the guards, ms, the shadow's pick), as /v1/decisions lists it." }
+                        timing: { type: [string, "null"], description: "Its timeline at /v1/timings/{id}." }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/models/health:
@@ -1838,6 +1841,7 @@ paths:
                   recalled: { type: array, items: { $ref: "#/components/schemas/Memory" } }
                   usedInbox: { type: boolean }
                   via: { type: string, description: "What handled it: dispatcher: delegate, rule: approval, local model…" }
+                  timing: { type: string, description: "The message's timing, for its timeline at /v1/timings/{id}." }
                   delegated:
                     type: object
                     required: [agentId, status]
@@ -1868,7 +1872,7 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [id, role, content, at, author, label, decision, via]
+                      required: [id, role, content, at, author, label, decision, via, timing]
                       properties:
                         id: { type: integer }
                         role: { type: string, enum: [user, assistant] }
@@ -1878,6 +1882,7 @@ paths:
                         label: { type: [string, "null"] }
                         decision: { type: [integer, "null"] }
                         via: { type: [string, "null"] }
+                        timing: { type: [string, "null"], description: "The message it belongs to: on yours, Norn's answer, and what an agent said for it." }
                   participants: { type: array, items: { type: object, required: [id, label, place, status, asksYou] } }
                   to: { type: string }
                   projects: { type: array, items: { type: string } }
@@ -1885,9 +1890,10 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/conversations/{session}/agent-turns:
     post:
-      summary: Sindri posts what an agent said into the conversation it works for (with agent), or a line of its own (without). Only the caller named sindri may.
+      summary: Sindri posts what an agent said into the conversation it works for (with agent), or a line of its own (without). Only the caller named sindri may. With X-Ygg-Timing, the turn belongs to that message.
       parameters:
         - { name: session, in: path, required: true, schema: { type: string } }
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -2018,6 +2024,44 @@ paths:
                         liveRef: { type: [string, "null"], description: The live pick as the correction route takes it. }
                         shadowRef: { type: [string, "null"] }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/timings/{id}:
+    get:
+      summary: "One message's timeline: every step Norn and Sindri timed for it, its model calls, the dispatch decision, and what handled it. The id is the timing /v1/ask answered with: <conversation>.<epoch ms>."
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The timeline.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, session, at, message, via, decision, steps, sindri]
+                properties:
+                  id: { type: string }
+                  session: { type: string }
+                  at: { type: integer, description: When the message came in (epoch ms). }
+                  message: { type: [string, "null"], description: Your words. }
+                  via: { type: [string, "null"] }
+                  decision: { type: [object, "null"], description: "The dispatcher's decision, as /v1/decisions lists it." }
+                  steps: { type: array, items: { $ref: "#/components/schemas/TimingStep" }, description: In the order they started. }
+                  sindri: { type: [string, "null"], description: "Why Sindri's steps are missing; null when they are not." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/perf:
+    get:
+      summary: "How Norn did: for each step it times (internal/timing) and each purpose it calls a model for, the count, errors, p50 and p95 ms and the tokens."
+      parameters:
+        - { name: since, in: query, example: 24h, schema: { type: string, default: 24h, description: "How far back: a number of hours or days up to 30d, e.g. 24h or 7d." } }
+      responses:
+        "200":
+          description: The stats, by kind and name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Perf" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/decisions/{id}/correction:
     post:
       summary: Where a message belonged, kept as the training label. With redo, the message is also sent there now, and the answer comes back as /v1/ask's.
@@ -2048,6 +2092,12 @@ components:
       type: http
       scheme: bearer
       description: A named token. `owner` is you; any other name is a part.
+  parameters:
+    Timing:
+      name: X-Ygg-Timing
+      in: header
+      description: "The message this is for (<conversation>.<epoch ms>), from Norn. Sindri times its steps for it and sends what the agent says for it back with the same header."
+      schema: { type: string, pattern: "^[\\w-]{1,64}\\.\\d{1,16}$" }
   responses:
     Weave:
       description: The week's plan.
@@ -2668,6 +2718,41 @@ components:
         failed: { type: integer }
         ollama: { type: integer, description: Calls Ollama answered because XeStrata did not. }
         kinds: { type: [object, "null"], additionalProperties: { type: integer } }
+    TimingStep:
+      type: object
+      description: One timed piece of work for a message, in one part.
+      required: [part, step, start, ms, ok, error, detail, claudeSession, tokens]
+      properties:
+        part: { type: string, description: "The part that did it: norn, sindri." }
+        step: { type: string, description: "What it was: memory recall, inbox, model: dispatch, sindri: POST /v1/work/ask, hand-over: ask, agent turn…" }
+        start: { type: integer, description: Epoch ms. }
+        ms: { type: integer }
+        ok: { type: boolean }
+        error: { type: [string, "null"] }
+        detail: { type: [string, "null"] }
+        claudeSession: { type: [string, "null"], description: "The Claude Code session an agent's turn ran in; its calls, tools and cost are Hliðskjálf's GET /v1/traces?session=." }
+        tokens: { type: [integer, "null"], description: "A model call's tokens in and out." }
+    Perf:
+      type: object
+      description: "How a part did over a window: each kind of step, and (Norn) each kind of model call."
+      required: [part, since, stats]
+      properties:
+        part: { type: string }
+        since: { type: integer, description: The window's start (epoch ms). }
+        stats:
+          type: array
+          items:
+            type: object
+            required: [kind, name, detail, count, errors, p50Ms, p95Ms, tokens]
+            properties:
+              kind: { type: string, enum: [step, model], description: "step: the part's own steps; model: its model calls, by purpose." }
+              name: { type: string }
+              detail: { type: [string, "null"], description: "What they ran on, e.g. a model call's backends and models." }
+              count: { type: integer }
+              errors: { type: integer }
+              p50Ms: { type: integer, description: Of the ones that went fine; of all when none did. }
+              p95Ms: { type: integer }
+              tokens: { type: [integer, "null"] }
     LlmCall:
       type: object
       required: [at, session, exchange, purpose, backend, model, totalMs]

@@ -846,6 +846,8 @@ paths:
   /v1/work/code:
     post:
       summary: Hand a coding task over. One agent per project, each in a worktree, all on one branch name when there are several. A project with no room waits and starts when an agent finishes.
+      parameters:
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -881,6 +883,8 @@ paths:
   /v1/work/ask:
     post:
       summary: Hand a question that needs tools to a question agent across every project, or follow up the conversation's own when it is settled.
+      parameters:
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -906,6 +910,8 @@ paths:
   /v1/work/reply:
     post:
       summary: Your words to an agent that has stopped. 409 while it works or waits on a tool.
+      parameters:
+        - { $ref: "#/components/parameters/Timing" }
       requestBody:
         required: true
         content:
@@ -975,6 +981,36 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/timings/{id}:
+    get:
+      summary: "The steps Sindri timed for one message: each hand-over, and each agent's turn from the hand-over until it settled, with its status and Claude Code session, and each post back to Norn. Norn merges them into the message's timeline."
+      parameters:
+        - { $ref: "#/components/parameters/ID" }
+      responses:
+        "200":
+          description: The steps, in the order they started; none for a message Sindri never saw.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [steps]
+                properties:
+                  steps: { type: array, items: { $ref: "#/components/schemas/TimingStep" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/perf:
+    get:
+      summary: "How Sindri did: for each step it times (hand-overs, agents' turns, posts to Norn), the count, errors, p50 and p95 ms. What the agents cost is Hliðskjálf's."
+      parameters:
+        - { name: since, in: query, example: 24h, schema: { type: string, default: 24h, description: "How far back: a number of hours or days up to 30d, e.g. 24h or 7d." } }
+      responses:
+        "200":
+          description: The stats, by kind and name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Perf" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/tasks:
     get:
       summary: The task ledger. Every task started since then (a day by default, a year at most), or still open, with its live status.
@@ -2064,6 +2100,11 @@ components:
       type: http
       scheme: bearer
   parameters:
+    Timing:
+      name: X-Ygg-Timing
+      in: header
+      description: "The message this is for (<conversation>.<epoch ms>), from Norn. Sindri times its steps for it and sends what the agent says for it back with the same header."
+      schema: { type: string, pattern: "^[\\w-]{1,64}\\.\\d{1,16}$" }
     GoalID:
       name: id
       in: path
@@ -2273,6 +2314,41 @@ components:
         error: { type: string, description: Why the last sign-in failed, or what Claude said when it ran out. }
         expiredAt: { type: integer, description: Unix ms of the last failure for an expired sign-in. }
         signedInAt: { type: integer, description: Unix ms of the last sign-in finished here. }
+    Perf:
+      type: object
+      description: "How a part did over a window: each kind of step, and (Norn) each kind of model call."
+      required: [part, since, stats]
+      properties:
+        part: { type: string }
+        since: { type: integer, description: The window's start (epoch ms). }
+        stats:
+          type: array
+          items:
+            type: object
+            required: [kind, name, detail, count, errors, p50Ms, p95Ms, tokens]
+            properties:
+              kind: { type: string, enum: [step, model], description: "step: the part's own steps; model: its model calls, by purpose." }
+              name: { type: string }
+              detail: { type: [string, "null"], description: "What they ran on, e.g. a model call's backends and models." }
+              count: { type: integer }
+              errors: { type: integer }
+              p50Ms: { type: integer, description: Of the ones that went fine; of all when none did. }
+              p95Ms: { type: integer }
+              tokens: { type: [integer, "null"] }
+    TimingStep:
+      type: object
+      description: One timed piece of work for a message, in one part.
+      required: [part, step, start, ms, ok, error, detail, claudeSession, tokens]
+      properties:
+        part: { type: string, description: "The part that did it: norn, sindri." }
+        step: { type: string, description: "What it was: memory recall, inbox, model: dispatch, sindri: POST /v1/work/ask, hand-over: ask, agent turn…" }
+        start: { type: integer, description: Epoch ms. }
+        ms: { type: integer }
+        ok: { type: boolean }
+        error: { type: [string, "null"] }
+        detail: { type: [string, "null"] }
+        claudeSession: { type: [string, "null"], description: "The Claude Code session an agent's turn ran in; its calls, tools and cost are Hliðskjálf's GET /v1/traces?session=." }
+        tokens: { type: [integer, "null"], description: "A model call's tokens in and out." }
     SessionSource:
       type: object
       required: [sessions, from]

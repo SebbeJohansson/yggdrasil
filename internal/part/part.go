@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"yggdrasil/api"
+	"yggdrasil/internal/timing"
 )
 
 // Owner is the caller name for you: the widget, the dashboard, the CLI.
@@ -43,6 +44,9 @@ type Part struct {
 	tricks  tricks
 	// work: this machine holds work data (Health.Work).
 	work bool
+	// Timings keeps the steps this part times for a message; a request whose
+	// X-Ygg-Timing header names one gets it on its context. Nil is no timing.
+	Timings *timing.Recorder
 }
 
 // New makes a part. tokens maps a token to its caller's name; origins are the
@@ -95,7 +99,8 @@ func (p *Part) Handle(pattern string, handler http.HandlerFunc) {
 			Error(w, http.StatusUnauthorized, "missing or wrong bearer token")
 			return
 		}
-		handler(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, caller)))
+		ctx := timing.FromRequest(r, p.Timings)
+		handler(w, r.WithContext(context.WithValue(ctx, callerKey{}, caller)))
 	})
 }
 

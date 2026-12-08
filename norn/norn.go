@@ -146,6 +146,9 @@ func New(config Config, store *Store, client *llm.Client, logf func(string, ...a
 
 // Mount adds Norn's routes and loops to the part.
 func (n *Norn) Mount(p *part.Part) {
+	// A request that carries a message's timing (Sindri posting an agent's
+	// turn) gets it on its context.
+	p.Timings, n.Store.Timings.Warn = n.Store.Timings, n.logf
 	p.Handle("GET /v1/memory", n.listMemories)
 	p.Handle("POST /v1/memory", n.addMemory)
 	p.Handle("DELETE /v1/memory/{id}", n.deleteMemory)
@@ -183,6 +186,7 @@ func (n *Norn) Mount(p *part.Part) {
 	n.mountRecapNext(p)
 	n.mountRecapSettings(p)
 	n.mountWhy(p)
+	n.mountTimings(p)
 	p.Loop("model-health", healthEvery, n.checkHealth)
 }
 
@@ -430,7 +434,53 @@ func (n *Norn) llmCalls(w http.ResponseWriter, r *http.Request) {
 		n.fail(w, err)
 		return
 	}
-	part.JSON(w, http.StatusOK, map[string]any{"turns": CallsByTurn(turns, calls)})
+	decisions, err := n.Store.DecisionsIn(r.Context(), session)
+	if err != nil {
+		n.fail(w, err)
+		return
+	}
+	part.JSON(w, http.StatusOK, map[string]any{"turns": DebugTurns(turns, CallsByTurn(turns, calls), decisions)})
+}
+
+// DebugTurn is one of your messages as the debug view shows it: what
+// handled it, the dispatcher's decision, its timing and its model calls.
+type DebugTurn struct {
+	TurnCalls
+	Via      *string       `json:"via"`
+	Decision *DecisionView `json:"decision"`
+	Timing   *string       `json:"timing"`
+}
+
+// DebugTurns is each of your messages that something is known about, in
+// order: the ones with model calls, and the ones a rule or the dispatcher
+// handled without any.
+func DebugTurns(turns []Turn, calls []TurnCalls, decisions map[int64]DecisionRow) []DebugTurn {
+	byTurn := map[int64][]StoredCall{}
+	for _, group := range calls {
+		byTurn[group.Turn] = group.Calls
+	}
+	out := []DebugTurn{}
+	for _, t := range turns {
+		if t.Role != "user" || t.Author != nil {
+			continue
+		}
+		found, hasCalls := byTurn[t.ID]
+		if !hasCalls && t.Via == nil && t.Decision == nil {
+			continue
+		}
+		entry := DebugTurn{TurnCalls: TurnCalls{Turn: t.ID, Calls: found}, Via: t.Via, Timing: t.Timing}
+		if entry.Calls == nil {
+			entry.Calls = []StoredCall{}
+		}
+		if t.Decision != nil {
+			if row, ok := decisions[*t.Decision]; ok {
+				view := ViewDecision(row)
+				entry.Decision = &view
+			}
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // --- Laya ------------------------------------------------------------------------
