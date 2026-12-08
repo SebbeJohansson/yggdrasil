@@ -112,6 +112,10 @@ paths:
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+        - name: session
+          in: query
+          description: Only this session's prompts.
+          schema: { type: string }
       responses:
         "200":
           description: The traces.
@@ -141,6 +145,66 @@ paths:
               schema: { $ref: "#/components/schemas/Trace" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /v1/graph:
+    get:
+      summary: What has been learned, as a graph. Projects, your sessions, the learnings Haiku wrote down for each quiet session (through Sindri's /v1/complete, while the plan's most used window is under HLIDSKJALF_ALERT_AT), Claude Code's memory files, and the files and things they are about.
+      parameters:
+        - name: project
+          in: query
+          description: Only this project (as in `projects`); all when left out.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The graph.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects, nodes, edges, learning]
+                properties:
+                  projects:
+                    type: array
+                    description: Every project, the most learnings first, whatever `project` is.
+                    items:
+                      type: object
+                      required: [name, sessions, learnings]
+                      properties:
+                        name: { type: string }
+                        sessions: { type: integer }
+                        learnings: { type: integer }
+                  nodes:
+                    type: array
+                    description: By id; edges by from, to and kind. The same graph comes back in the same order.
+                    items:
+                      type: object
+                      required: [id, kind, label]
+                      properties:
+                        id: { type: string, description: "<kind>:<key>, e.g. session:<uuid>, learning:42, entity:sqlite wal, file:/abs/path." }
+                        kind: { type: string, enum: [project, session, learning, memory, entity, file] }
+                        type: { type: string, enum: [fix, decision, gotcha, fact], description: A learning's. }
+                        label: { type: string }
+                        detail: { type: string, description: "A memory's description; a file's full path." }
+                        project: { type: string }
+                        session: { type: string, description: "The session a learning came from, or that last wrote a memory." }
+                        at: { type: integer }
+                  edges:
+                    type: array
+                    items:
+                      type: object
+                      required: [from, to, kind]
+                      properties:
+                        from: { type: string }
+                        to: { type: string }
+                        kind: { type: string, enum: [in, from, about, links, written, edited] }
+                  learning:
+                    type: object
+                    required: [on, done, pending, failed]
+                    properties:
+                      on: { type: boolean }
+                      done: { type: integer }
+                      pending: { type: integer }
+                      failed: { type: integer, description: Sessions given up on after three unusable answers. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/export:
     get:
       summary: Every session in full, for `ygg export`, a page at a time by session id. Only the owner may ask, since it holds every prompt, reply and tool input.

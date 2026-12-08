@@ -34,8 +34,14 @@ type Hlidskjalf struct {
 	Gjallar *alert.Client
 	// AlertAt is the share of a window, in percent, that raises the alert; 0 is off.
 	AlertAt float64
-	Zone    *time.Location
-	Logf    func(string, ...any)
+	// Complete asks Haiku for a session's learnings; nil is off.
+	Complete CompleteFunc
+	// LearnBatch is how many sessions one learning run reads.
+	LearnBatch int
+	// Roots are where your projects are, to name a session's project.
+	Roots []string
+	Zone  *time.Location
+	Logf  func(string, ...any)
 
 	ingesting sync.Mutex
 	pending   sync.WaitGroup
@@ -45,7 +51,7 @@ type Hlidskjalf struct {
 
 // New makes the part.
 func New(store *Store, projects string, gjallar *alert.Client) *Hlidskjalf {
-	return &Hlidskjalf{Store: store, Projects: projects, Gjallar: gjallar, AlertAt: 80, Zone: time.Local}
+	return &Hlidskjalf{Store: store, Projects: projects, Gjallar: gjallar, AlertAt: 80, LearnBatch: 3, Zone: time.Local}
 }
 
 func (h *Hlidskjalf) logf(format string, args ...any) {
@@ -71,6 +77,7 @@ func (h *Hlidskjalf) Mount(p *part.Part, every time.Duration) {
 	p.Handle("GET /v1/traces", h.getTraces)
 	p.Handle("GET /v1/traces/{prompt}", h.getTrace)
 	p.Handle("GET /v1/export", h.getExport)
+	p.Handle("GET /v1/graph", h.getGraph)
 	p.Handle("GET /v1/plan", h.getPlan)
 	p.Handle("POST /v1/plan", h.postPlan)
 	p.Handle("POST /v1/ingest", h.postIngest)
@@ -82,6 +89,12 @@ func (h *Hlidskjalf) Mount(p *part.Part, every time.Duration) {
 	p.Loop("plan", time.Minute, func(ctx context.Context) error {
 		return h.CheckPlan(ctx)
 	})
+	if h.Complete != nil {
+		p.Loop("learn", time.Minute, func(ctx context.Context) error {
+			_, err := h.Learn(ctx, h.LearnBatch)
+			return err
+		})
+	}
 }
 
 // since reads `since`: a date, an RFC 3339 time or milliseconds; fallback when empty.
@@ -150,7 +163,7 @@ func (h *Hlidskjalf) getTraces(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	traces, err := h.Store.Traces(from, limit, 200)
+	traces, err := h.Store.Traces(from, limit, 200, r.URL.Query().Get("session"))
 	if err != nil {
 		part.Error(w, http.StatusInternalServerError, err.Error())
 		return
@@ -194,6 +207,16 @@ func (h *Hlidskjalf) getExport(w http.ResponseWriter, r *http.Request) {
 		sessions = []ExportSession{}
 	}
 	part.JSON(w, http.StatusOK, map[string]any{"sessions": sessions, "next": next})
+}
+
+func (h *Hlidskjalf) getGraph(w http.ResponseWriter, r *http.Request) {
+	graph, err := h.Store.Graph(r.URL.Query().Get("project"), h.Roots, h.Projects)
+	if err != nil {
+		part.Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	graph.Learning.On = h.Complete != nil
+	part.JSON(w, http.StatusOK, graph)
 }
 
 func (h *Hlidskjalf) getPlan(w http.ResponseWriter, _ *http.Request) {
