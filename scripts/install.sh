@@ -493,6 +493,25 @@ for file in "$config"/*.env; do
 	done
 done
 
+# The dashboard's Caddy serves each part at /ygg/<part>/*. Its site block
+# imports /etc/caddy/ygg-parts.caddy; once that file is yours (my-widget's
+# `yarn domains` sets it up, with sudo, once), every install writes it from
+# Yggdrasil's parts and reloads Caddy through its admin API, so a new part is
+# served without sudo. Without the file nothing happens.
+caddy_parts=${YGG_CADDY_PARTS:-/etc/caddy/ygg-parts.caddy}
+if [ -w "$caddy_parts" ]; then
+	# shellcheck disable=SC2046 # one YGG_<PART>_URL=… per word
+	routes=$(env $(grep -h '^YGG_[A-Z]*_URL=' "$config/parts.env") "$HOME/.local/bin/ygg" caddy-routes)
+	if [ "$routes" != "$(cat "$caddy_parts")" ]; then
+		printf '%s\n' "$routes" >"$caddy_parts"
+		if command -v caddy >/dev/null && caddy reload --config "${YGG_CADDYFILE:-/etc/caddy/Caddyfile}" >/dev/null 2>&1; then
+			echo "  wrote $caddy_parts and reloaded Caddy"
+		else
+			echo "  wrote $caddy_parts; reload Caddy yourself: sudo systemctl reload caddy"
+		fi
+	fi
+fi
+
 echo "Installing the systemd user units..."
 mkdir -p "$HOME/.config/systemd/user"
 for unit in deploy/systemd/*.service; do

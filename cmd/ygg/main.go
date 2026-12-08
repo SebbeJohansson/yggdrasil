@@ -62,6 +62,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       ygg migrate from-my-agent|to-my-agent [--replace]   move your data between my-agent and Yggdrasil")
 	fmt.Fprintln(os.Stderr, "       ygg statusline   Claude Code's status line: the plan's limits, handed to Hliðskjálf")
 	fmt.Fprintln(os.Stderr, "       ygg ingest       Claude Code's Stop and SessionEnd hook: Hliðskjálf reads the transcripts now")
+	fmt.Fprintln(os.Stderr, "       ygg caddy-routes Caddy routes for each part beside the dashboard, /ygg/<part>/* (install.sh writes them)")
 	fmt.Fprintln(os.Stderr, "       ygg version")
 	fmt.Fprintln(os.Stderr, "       ygg upgrade <version>|latest [--from bundle.tar.gz]   this machine to a release (docs/releases.md)")
 	fmt.Fprintln(os.Stderr, "\nasking the running parts (--json for what they answered):")
@@ -93,6 +94,9 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "ingest" {
 		os.Exit(ingest())
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "caddy-routes" {
+		os.Exit(caddyRoutesCommand(os.Args[2:]))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "upgrade" {
 		os.Exit(upgradeCommand(os.Args[2:]))
