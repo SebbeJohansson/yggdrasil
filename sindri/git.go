@@ -896,10 +896,16 @@ func (w *Worktree) Merge() (string, error) {
 
 var pullRequestURL = regexp.MustCompile(`https://\S+/pull/\d+`)
 
+// PRText is what a pull request says: its goal's title, and a body. Either,
+// left empty, is made by gh from the branch's commits.
+type PRText struct {
+	Title string
+	Body  string
+}
+
 // PullRequest pushes the branch and opens a GitHub pull request into base
-// with gh, titled from its commits. A body, when given, replaces the one
-// gh would make from the commits.
-func (w *Worktree) PullRequest(body string) (url, done string, err error) {
+// with gh, titled from its commits unless text says otherwise.
+func (w *Worktree) PullRequest(text PRText) (url, done string, err error) {
 	switch {
 	case !w.branchExists():
 		return "", "", reviewErr("branch %s is gone", w.Branch)
@@ -931,8 +937,11 @@ func (w *Worktree) PullRequest(body string) (url, done string, err error) {
 		return "", "", reviewErr("the push to %s failed: %s", remote, firstLine(err))
 	}
 	args := []string{"pr", "create", "--base", w.Base, "--head", w.Branch, "--fill"}
-	if body != "" {
-		args = append(args, "--body", body)
+	if text.Title != "" {
+		args = append(args, "--title", text.Title)
+	}
+	if text.Body != "" {
+		args = append(args, "--body", text.Body)
 	}
 	command := exec.Command("gh", args...)
 	command.Dir = w.Path

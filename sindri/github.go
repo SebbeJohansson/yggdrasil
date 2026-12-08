@@ -155,20 +155,21 @@ func closesLine(path, source string) string {
 	return fmt.Sprintf("Closes %s#%d", repo, number)
 }
 
-// closes is what a pull request for agent says about its goal's GitHub issue; nil without goals.
-func (s *Sindri) closes(agent string) func(path string) string {
+// prText is what a pull request for agent says: its goal's title, and a
+// line closing the goal's GitHub issue. Nil without goals.
+func (s *Sindri) prText(agent string) func(path string) PRText {
 	if s.Work == nil {
 		return nil
 	}
-	return func(path string) string {
+	return func(path string) PRText {
 		task, _ := s.Work.Store.TaskOfAgent(agent)
 		if task == nil || task.GoalID == nil {
-			return ""
+			return PRText{}
 		}
 		goal, _ := s.Work.Store.Goal(*task.GoalID)
 		if goal == nil {
-			return ""
+			return PRText{}
 		}
-		return closesLine(path, goal.Source)
+		return PRText{Title: goal.Title, Body: closesLine(path, goal.Source)}
 	}
 }

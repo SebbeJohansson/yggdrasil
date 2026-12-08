@@ -1522,15 +1522,16 @@ func (m *Manager) Merge(id string) (string, error) {
 	return done.(string), nil
 }
 
-// PullRequest pushes an agent's branch and opens a pull request. closes
-// gives the goal's source: a GitHub issue in the same repo is closed by it.
-func (m *Manager) PullRequest(id string, closes func(path string) string) (map[string]string, error) {
+// PullRequest pushes an agent's branch and opens a pull request. text gives
+// its goal's title, and a body that closes the goal's GitHub issue in the
+// same repo.
+func (m *Manager) PullRequest(id string, text func(path string) PRText) (map[string]string, error) {
 	result, err := m.withWorktree(id, true, func(a *Agent) (any, error) {
-		body := ""
-		if closes != nil {
-			body = closes(a.Worktree.Repo)
+		var says PRText
+		if text != nil {
+			says = text(a.Worktree.Repo)
 		}
-		url, done, err := a.Worktree.PullRequest(body)
+		url, done, err := a.Worktree.PullRequest(says)
 		return map[string]string{"url": url, "done": done}, err
 	})
 	if err != nil {
@@ -1738,7 +1739,7 @@ func (m *Manager) OnUnowned(path, step, commit string, force bool) (any, error) 
 		result, err = w.Remove(force)
 	case "pull-request":
 		var url, done string
-		url, done, err = w.PullRequest("")
+		url, done, err = w.PullRequest(PRText{})
 		result = map[string]string{"url": url, "done": done}
 	case "push-base":
 		result, err = w.PushBase()

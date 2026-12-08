@@ -18,11 +18,13 @@ type fakeHub struct {
 	merged  []string
 	failFor string // url whose merge fails
 	opened  []string
+	titles  []string
 }
 
-func (h *fakeHub) Open(_ *Manager, agent string, _ func(string) string) (string, error) {
+func (h *fakeHub) Open(_ *Manager, agent string, text func(string) PRText) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.titles = append(h.titles, text("").Title)
 	url := "https://github.com/o/r/pull/" + fmt.Sprint(len(h.opened)+1)
 	h.opened = append(h.opened, agent)
 	return url, nil
@@ -108,6 +110,9 @@ func TestAShippedGoalFixesItsFailureWaitsForApprovalAndMerges(t *testing.T) {
 	ship, err := w.StartShip(context.Background(), goal.ID, "you")
 	if err != nil || len(ship.Parts) != 1 || ship.Parts[0].Mode != "sindri" {
 		t.Fatalf("got %+v %v", ship, err)
+	}
+	if hub.titles[0] != goal.Title || goal.Title == "" {
+		t.Fatalf("the pull request is titled %q, not the goal's %q", hub.titles[0], goal.Title)
 	}
 	url := ship.Parts[0].URL
 	if _, err := w.StartShip(context.Background(), goal.ID, "you"); err == nil {

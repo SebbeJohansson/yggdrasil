@@ -262,7 +262,7 @@ func (s PRStatus) Review() string {
 // shipHub is what shipping needs from GitHub; tests replace it.
 type shipHub interface {
 	// Open pushes an agent's branch and opens its pull request; the URL.
-	Open(m *Manager, agent string, closes func(path string) string) (string, error)
+	Open(m *Manager, agent string, text func(path string) PRText) (string, error)
 	View(url string) (PRStatus, error)
 	Merge(url string) error
 	FailedLog(check PRCheck) string
@@ -331,8 +331,8 @@ func ParsePR(data []byte) (PRStatus, error) {
 	return status, nil
 }
 
-func (ghHub) Open(m *Manager, agent string, closes func(path string) string) (string, error) {
-	result, err := m.PullRequest(agent, closes)
+func (ghHub) Open(m *Manager, agent string, text func(path string) PRText) (string, error) {
+	result, err := m.PullRequest(agent, text)
 	if err != nil {
 		return "", err
 	}
@@ -610,7 +610,7 @@ func (w *Work) StartShip(ctx context.Context, id int64, by string, force ...bool
 		}
 		p := ShipPart{Repo: repo, Agent: task.Agent, Mode: "sindri"}
 		body := w.prBody(goal, repo, task.Agent)
-		if url, err := w.hub().Open(w.Agents, task.Agent, func(string) string { return body }); err != nil {
+		if url, err := w.hub().Open(w.Agents, task.Agent, func(string) PRText { return PRText{Title: goal.Title, Body: body} }); err != nil {
 			p.Error = err.Error()
 		} else {
 			p.URL = url
