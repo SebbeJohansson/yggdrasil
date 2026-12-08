@@ -164,7 +164,7 @@ func TestIngestCountsEachCallOnceAndTimesTheTools(t *testing.T) {
 	if replies["m2"] != "Fixed." || replies["m1"] != "" {
 		t.Fatalf("a call's reply is its text, never its thinking: %+v", replies)
 	}
-	traces, err := store.Traces(0, 10, 200)
+	traces, err := store.Traces(0, 10, 200, "")
 	if err != nil || len(traces) != 1 || traces[0].EndAt != time.Date(2026, 11, 29, 10, 0, 8, 0, time.UTC).UnixMilli() {
 		t.Fatalf("%v %+v", err, traces)
 	}

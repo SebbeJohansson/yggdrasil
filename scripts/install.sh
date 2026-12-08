@@ -340,6 +340,9 @@ HLIDSKJALF_ALERT_AT=80
 YGG_CORS_ORIGINS=$origins
 EOF
 ensure sindri.env HLIDSKJALF_TOKEN "$(part_token hlidskjalf sindri)"
+# Hliðskjálf asks Sindri's /v1/complete (Haiku) for what each quiet session
+# taught; HLIDSKJALF_LEARN=off in hlidskjalf.env stops it.
+ensure hlidskjalf.env SINDRI_TOKEN "$(part_token sindri hlidskjalf)"
 
 # Loki tests the watchers by tricking a part for a few minutes, through each
 # part's trick switch, which answers only with LOKI=on (parts.env, dev mode).

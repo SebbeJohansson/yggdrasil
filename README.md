@@ -1198,8 +1198,9 @@ more, for their replies.
 | --- | --- | --- |
 | `GET /v1/usage` | anyone | `?since=` (7 days) → totals by day, model, project, caller (`you`, `agent`, or the part that asked Sindri, `:feature`) goal and, for `?goal=`, purpose (`byPurpose`: `development` and `checks`, the fresh agents that verify a goal), with the plan's last shares |
 | `GET /v1/tools` | anyone | `?since=` (7 days) → each tool's calls, failures, average and slowest time |
-| `GET /v1/traces` | anyone | `?since=` (1 day) `&limit=` (50) → your latest prompts, each with its calls, tools, failures and tokens |
+| `GET /v1/traces` | anyone | `?since=` (1 day) `&limit=` (50) `&session=` → your latest prompts, each with its calls, tools, failures and tokens |
 | `GET /v1/traces/{prompt}` | anyone | one prompt in full, with its spans: each API call with what it wrote (`reply`), and each tool call under the call that asked for it |
+| `GET /v1/graph` | anyone | `?project=` → `{ projects, nodes, edges, learning }`: what has been learned, as a graph (below) |
 | `GET /v1/export` | owner | `?after=` `&limit=` (50) → `{ sessions, next }`: every session in full, nested prompt → call (with its reply) → tool, a page at a time by session id |
 | `GET /v1/plan` | anyone | the plan's last known shares: 5-hour, 7-day and spend limit, with when each resets |
 | `POST /v1/plan` | anyone | what Claude Code gave its status line; stored when the shares changed |
@@ -1231,6 +1232,20 @@ with the goal) and which are its one-shot answers (`norn:judge`); a session
 nobody claims is yours. It runs as a host unit, `ygg-hlidskjalf.service`,
 because the transcripts are in your home folder.
 
+**What was learned.** Once a session of yours (or of Sindri's agents) has
+been quiet for 30 minutes, Hliðskjálf gives Haiku, through Sindri's
+`POST /v1/complete`, a digest of it: the folder, each prompt, what Claude
+wrote (the middle cut when long), the tools that failed and the files
+changed, 24 kB at most. Haiku writes down up to five learnings (`fix`,
+`decision`, `gotcha` or `fact`), each with the files and things it is about.
+Three sessions a minute, the latest first, and none while the plan's most
+used window is at `HLIDSKJALF_ALERT_AT` or more; a session whose answer is
+unusable three times is given up on. `GET /v1/graph` joins them with Claude
+Code's memory files (`~/.claude/projects/*/memory/*.md`, their `[[links]]`
+and the session that last wrote each), the projects and sessions they came
+from, and the files more than one session changed or a learning names. The
+dashboard's Learned page draws it.
+
 `ygg export` writes all of it to one file, one session per line of JSON
 (`claude-export-<date>.jsonl`, mode 600). It asks what to scrub: keep all,
 scrub all, or choose per project (an agent's worktree counts as its repo;
@@ -1247,6 +1262,9 @@ Before writing, it lists each project as kept whole or scrubbed.
 | `HLIDSKJALF_EVERY` | `1m` | how often the transcripts are read; the hooks also ask |
 | `HLIDSKJALF_ALERT_AT` | `80` | the share of a plan window, in percent, that raises `claude-usage`; `0` is off |
 | `CLAUDE_PROJECTS` | `~/.claude/projects` | Claude Code's transcripts |
+| `HLIDSKJALF_LEARN` | `on` | `off` stops reading sessions for learnings |
+| `SINDRI_TOKEN` | | Hliðskjálf's token at Sindri, for learning; without it learning is off |
+| `SINDRI_ROOTS` | `~/projects` | where your projects are, colon separated, to name a session's project |
 | `GJALLAR_TOKEN` | | Hliðskjálf's token at Gjallar |
 | `TIME_ZONE` | `Europe/Stockholm` | for the days |
 

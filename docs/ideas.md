@@ -71,7 +71,8 @@ lines next to `ygg agents`.
 **Done:** Hliðskjálf (`hlidskjalf/`, `api/hlidskjalf.yaml`), `ygg statusline`,
 `ygg ingest`, `ygg claude`, `ygg traces`, `ygg tools`, and Sindri
 sending each agent's and each `/v1/complete` call's session to
-`POST /v1/attribute`. **Left:** the dashboard reading Hliðskjálf, and
+`POST /v1/attribute`, learnings and `GET /v1/graph` with the dashboard's
+Learned page. **Left:** the dashboard's usage pages reading Hliðskjálf, and
 OpenTelemetry traces. Sindri's ledger stays: it also counts Copilot and
 paired devices, and reads the limits itself every 30 minutes.
 Nothing needs migrating: the transcripts still on disk are read from the

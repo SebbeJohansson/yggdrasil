@@ -185,9 +185,9 @@ func scanTrace(row interface{ Scan(...any) error }) (Trace, error) {
 }
 
 // Traces lists the prompts from since (ms) on, the latest first, with their
-// texts clipped to textKeep.
-func (s *Store) Traces(since int64, limit, textKeep int) ([]Trace, error) {
-	rows, err := s.db.Query(traceSelect+` WHERE p.at >= ? ORDER BY p.at DESC LIMIT ?`, since, limit)
+// texts clipped to textKeep; only one session's when session is set.
+func (s *Store) Traces(since int64, limit, textKeep int, session string) ([]Trace, error) {
+	rows, err := s.db.Query(traceSelect+` WHERE p.at >= ? AND (? = '' OR p.session = ?) ORDER BY p.at DESC LIMIT ?`, since, session, session, limit)
 	if err != nil {
 		return nil, err
 	}
