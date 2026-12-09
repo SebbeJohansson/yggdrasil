@@ -1595,6 +1595,50 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/sessions/claude/{id}/trace:
+    get:
+      summary: >-
+        A Claude Code session as a trace, for the trace views of a goal's
+        session and of an Ask session: the end of its transcript read into
+        steps, oldest first, a tool call and its result as one step. The owner only.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }, description: The session id. }
+        - { name: dir, in: query, schema: { type: string }, description: The session's working directory. }
+        - { name: tail, in: query, schema: { type: integer, minimum: 1, maximum: 16000000, default: 1500000 }, description: How many bytes of the end to read. }
+        - { name: since, in: query, schema: { type: string }, description: "`<size>:<modified>` from the last read; when the file is still that, the steps are left out." }
+      responses:
+        "200":
+          description: The steps.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [size, modified, steps]
+                properties:
+                  size: { type: integer }
+                  modified: { type: integer, description: Epoch ms. }
+                  unchanged: { type: boolean }
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [at, kind, summary]
+                      properties:
+                        at: { type: integer, description: Epoch ms. }
+                        kind: { type: string, enum: [prompt, text, thinking, tool] }
+                        tool: { type: string }
+                        summary: { type: string }
+                        detail: { type: string }
+                        error: { type: boolean }
+                        durationMs: { type: integer }
+                        pending: { type: boolean }
+                        tokens: { type: integer }
+                        sidechain: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/cloud:
     get:
       summary: The cloud sessions (Claude Code on the web) started here, newest first. Anthropic lists no others, so these are all Sindri knows.
