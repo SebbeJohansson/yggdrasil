@@ -564,7 +564,9 @@ new transcript lines every 3 minutes, from where it left off; the first run
 after start reads every transcript still on disk. The same session and time
 is kept once. Norn's Rewind reads it. It is kept forever unless
 `SINDRI_PROMPTS_KEEP` (a duration, e.g. `8760h`) is set in `sindri.env`.
-Goal tasks on `GET /v1/goals` carry `startedAt` and `mergedAt`.
+Goal tasks on `GET /v1/goals` carry `startedAt` and `mergedAt`. A finished
+task whose screenshots are still being taken reads `running` with `activity:
+"screenshots"`, and the goal's next step says the pictures hold back review.
 
 `GET /v1/goals/merged` is every goal Sindri has seen merged, `{ goals: [{ id,
 title, repos, mergedAt }] }`, the earliest merged first, as it was when it

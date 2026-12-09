@@ -44,3 +44,16 @@ func TestNextNamesRunningParts(t *testing.T) {
 		t.Errorf("next without a repo = %q", got)
 	}
 }
+
+func TestNextSaysScreenshotsHoldReview(t *testing.T) {
+	repo := func(s string) *string { return &s }
+	branch := "agent/x"
+	shooting := GoalTask{ID: 1, Repo: repo("web"), Status: "running", Activity: "screenshots", Branch: &branch}
+	if got := NextFor([]GoalTask{shooting}).Text; got != "Taking screenshots of the web changes before review" {
+		t.Errorf("next = %q", got)
+	}
+	working := GoalTask{ID: 2, Repo: repo("api"), Status: "running", Branch: &branch}
+	if got := NextFor([]GoalTask{shooting, working}).Text; got != "Agents are working on api; taking screenshots of the web changes before review" {
+		t.Errorf("next mixed = %q", got)
+	}
+}

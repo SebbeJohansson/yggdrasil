@@ -50,6 +50,8 @@ type GoalTask struct {
 	// StartedAt is when the task was handed to its agent; MergedAt when its branch merged (0: not).
 	StartedAt int64 `json:"startedAt,omitempty"`
 	MergedAt  int64 `json:"mergedAt,omitempty"`
+	// Activity says why a finished part still counts as running: screenshots while its pictures are taken.
+	Activity string `json:"activity,omitempty"`
 }
 
 // GoalNext is the one thing to do next for a goal.
@@ -165,16 +167,28 @@ func NextFor(tasks []GoalTask) GoalNext {
 		}
 	}
 	if running {
-		var busy []string
+		var busy, photographed []string
 		for _, t := range tasks {
-			if t.Status == "running" && repoOf(t) != "" {
+			switch {
+			case t.Status != "running" || repoOf(t) == "":
+			case t.Activity == "screenshots":
+				photographed = append(photographed, repoOf(t))
+			default:
 				busy = append(busy, repoOf(t))
 			}
 		}
-		if len(busy) == 0 {
+		var says []string
+		if len(busy) > 0 {
+			says = append(says, "Agents are working on "+strings.Join(busy, ", "))
+		}
+		if len(photographed) > 0 {
+			says = append(says, "taking screenshots of the "+strings.Join(photographed, ", ")+" changes before review")
+		}
+		if len(says) == 0 {
 			return GoalNext{Action: "none", Text: "Agents are working"}
 		}
-		return GoalNext{Action: "none", Text: "Agents are working on " + strings.Join(busy, ", ")}
+		text := strings.Join(says, "; ")
+		return GoalNext{Action: "none", Text: strings.ToUpper(text[:1]) + text[1:]}
 	}
 	if GoalState(tasks) == "merged" {
 		return GoalNext{Action: "none", Text: "Merged"}
@@ -199,7 +213,7 @@ func (w *Work) GoalViews() ([]GoalView, error) {
 	for _, view := range w.TaskViews(linked) {
 		task := GoalTask{ID: view.ID, Repo: view.Project, Agent: view.Agent, Kind: view.Kind, Status: view.Status, Label: view.Label, Branch: view.Branch,
 			Merged: view.Merged, LastActivity: view.LastActivity, Result: view.Result, Scheduled: view.Task.Scheduled,
-			StartedAt: view.Task.At, MergedAt: view.MergedAt}
+			StartedAt: view.Task.At, MergedAt: view.MergedAt, Activity: view.Activity}
 		if view.Status == "no-changes" {
 			task.Branch, task.Merged = nil, false // removed unchanged: nothing to review, ship or count as merged
 		}

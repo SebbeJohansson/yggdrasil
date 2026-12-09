@@ -998,6 +998,8 @@ type TaskView struct {
 	Merged       bool    `json:"merged"`
 	// MergedAt is when the agent's branch merged; 0 when it has not.
 	MergedAt int64 `json:"mergedAt,omitempty"`
+	// Activity says why a finished agent still counts as running: screenshots while its pictures are taken.
+	Activity string `json:"activity,omitempty"`
 }
 
 func liveStatus(a *Agent) string {
@@ -1055,7 +1057,7 @@ func (w *Work) TaskViews(tasks []Task) []TaskView {
 		}
 		// Pictures hold back review, not a branch already merged.
 		if current && view.Status == "done" && photographing[t.Agent] && (s.agent.Worktree == nil || !s.agent.Worktree.IsLanded()) {
-			view.Status = "running"
+			view.Status, view.Activity = "running", "screenshots"
 		}
 		if known {
 			label := s.agent.Label
