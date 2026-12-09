@@ -519,6 +519,10 @@ type BranchPullRequest struct {
 	URL    string `json:"url"`
 	Number int    `json:"number"`
 	State  string `json:"state"` // open, merged or closed
+	// Head is the pull request's last commit, and After how many commits
+	// the branch has on top of it once it is merged: work that came later.
+	Head  string `json:"head,omitempty"`
+	After int    `json:"after,omitempty"`
 }
 
 // pullRequestTTL is how long a branch's pull request, or the lack of one, is
@@ -573,17 +577,23 @@ func (w *Worktree) PullRequestOf() *BranchPullRequest {
 	if gitOK(w.Repo, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+w.Branch) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		command := exec.CommandContext(ctx, "gh", "pr", "view", w.Branch, "--json", "url,number,state")
+		command := exec.CommandContext(ctx, "gh", "pr", "view", w.Branch, "--json", "url,number,state,headRefOid")
 		command.Dir = w.Repo
 		if out, err := command.Output(); err == nil {
 			var found struct {
 				URL    string `json:"url"`
 				Number int    `json:"number"`
 				State  string `json:"state"`
+				Head   string `json:"headRefOid"`
 			}
 			if json.Unmarshal(out, &found) == nil && found.URL != "" {
-				pr = &BranchPullRequest{URL: found.URL, Number: found.Number, State: pullRequestState(found.State)}
+				pr = &BranchPullRequest{URL: found.URL, Number: found.Number, State: pullRequestState(found.State), Head: found.Head}
 			}
+		}
+		// Merged on GitHub: bring it into your checkout's base, as Ship does,
+		// so a pull request merged by hand lands the goal too.
+		if pr != nil && pr.State == "merged" {
+			syncBase(w)
 		}
 	}
 	pullRequests.Lock()
@@ -592,13 +602,37 @@ func (w *Worktree) PullRequestOf() *BranchPullRequest {
 	return pr
 }
 
+// FollowPullRequest reads the branch's pull request and, once it is merged,
+// notes its last commit as PRHead while the branch still ends there, and how
+// many commits came after it. It says whether PRHead changed.
+func (w *Worktree) FollowPullRequest() (pr *BranchPullRequest, changed bool) {
+	pr = w.PullRequestOf()
+	if pr == nil || pr.State != "merged" || pr.Head == "" {
+		return pr, false
+	}
+	seen := *pr
+	if tip, ok := tryGit(w.Repo, "rev-parse", w.Branch); ok && tip == pr.Head {
+		changed = w.PRHead != pr.Head
+		w.PRHead = pr.Head
+	} else if gitOK(w.Repo, "cat-file", "-e", pr.Head+"^{commit}") {
+		seen.After = count(w.Repo, "rev-list", "--count", pr.Head+".."+w.Branch)
+	}
+	return &seen, changed
+}
+
 func (w *Worktree) branchExists() bool {
 	return gitOK(w.Repo, "show-ref", "--verify", "--quiet", "refs/heads/"+w.Branch)
 }
 
 // isMerged is whether the branch is in base, locally or on origin: a pull
-// request merged on GitHub counts even while your checkout of base is behind.
+// request merged on GitHub counts even while your checkout of base is behind,
+// and so does one squashed or rebased there while the branch ends at its PRHead.
 func (w *Worktree) isMerged() bool {
+	if w.PRHead != "" {
+		if tip, ok := tryGit(w.Repo, "rev-parse", w.Branch); ok && tip == w.PRHead {
+			return true
+		}
+	}
 	if gitOK(w.Repo, "merge-base", "--is-ancestor", w.Branch, w.Base) {
 		return true
 	}

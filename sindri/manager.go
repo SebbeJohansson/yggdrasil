@@ -1467,6 +1467,8 @@ func (m *Manager) Review(id, commit string) (any, error) {
 	m.mu.Unlock()
 	was := w.Base
 	w.Base = landingOf(w).base
+	// First, so a pull request merged on GitHub is pulled before the branch is read.
+	pr, _ := w.FollowPullRequest()
 	review, err := w.ReviewOf(commit)
 	if reviewErr, ok := err.(*ReviewError); ok {
 		return nil, httpErr(409, "%s", reviewErr.Message)
@@ -1475,11 +1477,21 @@ func (m *Manager) Review(id, commit string) (any, error) {
 		return nil, err
 	}
 	review.Screenshots = ListScreenshots(m.shotDir(id), id)
-	review.PullRequest = w.PullRequestOf()
+	review.PullRequest = pr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if a.Worktree != nil && a.Worktree.Base == was {
 		a.Worktree.Base = w.Base
+	}
+	if a.Worktree != nil && w.PRHead != "" && a.Worktree.PRHead != w.PRHead {
+		a.Worktree.PRHead = w.PRHead
+		m.touchLocked(a)
+		forgetFacts()
+	}
+	if review.Merged && a.MergedAt == 0 && pr != nil && pr.State == "merged" {
+		a.MergedAt = m.ms()
+		m.touchLocked(a)
+		forgetFacts()
 	}
 	review.describe(a)
 	return review, nil
@@ -1729,8 +1741,9 @@ func (m *Manager) OnUnowned(path, step, commit string, force bool) (any, error) 
 	switch step {
 	case "review":
 		var review *Review
+		pr, _ := w.FollowPullRequest()
 		if review, err = w.ReviewOf(commit); err == nil {
-			review.PullRequest = w.PullRequestOf()
+			review.PullRequest = pr
 		}
 		result = review
 	case "merge":

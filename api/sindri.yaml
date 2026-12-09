@@ -2779,6 +2779,7 @@ components:
             branch: { type: string }
             base: { type: string }
             baseCommit: { type: string }
+            prHead: { type: string, description: "The last commit of the branch's merged pull request, while the branch still ends there: it then counts as merged, also after a squash or rebase merge." }
         session: { type: string }
         asksYou: { type: boolean, description: The last turn ended on a question for you. }
         resumable: { type: boolean }
@@ -2860,6 +2861,16 @@ components:
             properties:
               path: { type: string }
               why: { type: string, enum: [generated, "too long"] }
+        pullRequest:
+          type: object
+          description: "The branch's GitHub pull request, asked of gh at most once a minute. Once it reads as merged, the base branch is fetched and fast-forwarded when your checkout is clean, so a pull request merged on GitHub lands the goal."
+          required: [url, number, state]
+          properties:
+            url: { type: string }
+            number: { type: integer }
+            state: { type: string, enum: [open, merged, closed] }
+            head: { type: string, description: The pull request's last commit. }
+            after: { type: integer, description: "Merged only: commits on the branch after head, work that is not in the pull request. Absent when none." }
     Check:
       type: object
       required: [kind, status, head, command, startedAt, output]

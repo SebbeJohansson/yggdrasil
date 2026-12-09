@@ -64,6 +64,10 @@ type Worktree struct {
 	Base       string  `json:"base"`
 	BaseCommit string  `json:"baseCommit"`
 	Merged     *Merged `json:"merged,omitempty"`
+	// PRHead is the last commit of the branch's pull request, once GitHub
+	// merged it: a squash or rebase merge leaves that commit out of base, so
+	// the branch counts as merged while its tip is still this commit.
+	PRHead string `json:"prHead,omitempty"`
 }
 
 // Merged is what a merge brought in, kept for the review once the branch is gone.

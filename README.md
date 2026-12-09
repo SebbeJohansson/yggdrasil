@@ -441,6 +441,13 @@ whether the goal check holds the merge (`held`, said before Merge refuses).
 The diff holds whole files: large lockfiles and other generated files, and
 what does not fit, are named in `omitted`.
 
+Its `pullRequest` is the branch's GitHub pull request. Once GitHub merged it,
+the review pulls base into your checkout (fast-forward only, and only when
+the checkout is clean), so a pull request merged by hand lands the goal too.
+A squash or rebase merge counts while the branch still ends at the pull
+request's last commit (`prHead`). Commits made after it are counted in
+`after`: they are not merged, and go out as a follow-up pull request.
+
 Every visual change gets before and after pictures: the photographer saves
 `<view>.before.png` from the base branch beside each after picture (for a new
 view, the place it is added to), and is sent back when one is missing. Parts
