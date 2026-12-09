@@ -110,7 +110,7 @@ func (w *Worktree) ReviewOf(commitHash string) (*Review, error) {
 // branchPartOf is the kept part while the commits it was read from stand, else read now.
 func (w *Worktree) branchPartOf(commitHash string) (*branchPart, error) {
 	branch, base, remote := w.tips()
-	key := strings.Join([]string{w.Base, w.BaseCommit, commitHash, tipOf(branch), tipOf(base), tipOf(remote)}, "\x00")
+	key := strings.Join([]string{w.Base, w.BaseCommit, commitHash, tipOf(branch), tipOf(base), tipOf(remote), w.PRHead}, "\x00")
 	if branch == nil {
 		if w.Merged == nil {
 			return &branchPart{Gone: true}, nil
@@ -198,12 +198,14 @@ func (w *Worktree) livePart(commitHash string, branch *tip, hasRemote bool) (*br
 	for _, c := range pending {
 		isPending[c.Hash] = true
 	}
+	// Squashed or rebased on GitHub: base has the work under other commits.
+	byPullRequest := w.PRHead != "" && branch.full == w.PRHead
 	for _, c := range since {
-		c.Merged = !isPending[c.Hash]
+		c.Merged = byPullRequest || !isPending[c.Hash]
 		part.Commits = append(part.Commits, c)
 	}
 	// A branch with no commits of its own is an ancestor of base too: that is nothing committed yet, not a merge.
-	part.Merged = len(part.Commits) > 0 && (inBase || inRemote)
+	part.Merged = len(part.Commits) > 0 && (inBase || inRemote || byPullRequest)
 	rangeSpec := w.Base + "..." + w.Branch
 	if part.Merged {
 		rangeSpec = from + "..." + w.Branch
