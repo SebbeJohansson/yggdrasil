@@ -96,7 +96,8 @@ func SlugFor(label string) string {
 }
 
 // CreateWorktree makes a worktree on a new branch agent/<slug>, cut from
-// the repo's checked-out branch, with node_modules and sibling projects
+// the repo's default branch whatever its checkout is on (the checked-out
+// branch only when it has none), with node_modules and sibling projects
 // linked so it builds and reaches what the repo does.
 func CreateWorktree(repo, worktreesRoot, label, slug string) (*Worktree, error) {
 	name := filepath.Base(repo)
@@ -108,15 +109,19 @@ func CreateWorktree(repo, worktreesRoot, label, slug string) (*Worktree, error) 
 	if err := ensureFirstCommit(repo); err != nil {
 		return nil, err
 	}
-	base, err := git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+	base := DefaultBranch(repo)
+	if base == "" {
+		head, err := git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+		if err != nil {
+			return nil, err
+		}
+		base = head
+	}
+	baseCommit, err := git(repo, "rev-parse", "--short", base)
 	if err != nil {
 		return nil, err
 	}
-	baseCommit, err := git(repo, "rev-parse", "--short", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	if _, err := git(repo, "worktree", "add", "-b", branch, path, "HEAD"); err != nil {
+	if _, err := git(repo, "worktree", "add", "-b", branch, path, base); err != nil {
 		return nil, err
 	}
 	linkModules(repo, path)
@@ -502,6 +507,9 @@ type Review struct {
 	// Head is the branch's tip, and Behind how many commits of base it lacks.
 	Head   string `json:"head,omitempty"`
 	Behind int    `json:"behind,omitempty"`
+	// DefaultBranch is the repo's default branch, set only when Base is
+	// another branch: the work was cut from, and merges into, that one.
+	DefaultBranch string `json:"defaultBranch,omitempty"`
 	// See review.go for these.
 	Asked   string       `json:"asked,omitempty"`
 	Report  string       `json:"report,omitempty"`

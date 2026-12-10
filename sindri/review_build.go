@@ -81,6 +81,11 @@ func (w *Worktree) ReviewOf(commitHash string) (*Review, error) {
 		func() { review.Uncommitted = w.uncommitted() },
 		func() { review.Checkout.Branch, _ = tryGit(w.Repo, "branch", "--show-current") },
 		func() {
+			if main := DefaultBranch(w.Repo); main != "" && main != w.Base {
+				review.DefaultBranch = main
+			}
+		},
+		func() {
 			status, _ := tryGit(w.Repo, "status", "--porcelain", "--untracked-files=no")
 			review.Checkout.Dirty = status != ""
 		},

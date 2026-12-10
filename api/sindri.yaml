@@ -2841,6 +2841,7 @@ components:
         branch: { type: string }
         base: { type: string }
         baseCommit: { type: string }
+        defaultBranch: { type: string, description: "The repo's default branch, only when base is another branch: the work was cut from, and merges into, a branch that is not the default." }
         worktreeExists: { type: boolean }
         branchExists: { type: boolean }
         merged: { type: boolean }
