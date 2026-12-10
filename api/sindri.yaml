@@ -1168,6 +1168,38 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/goals/draft:
+    post:
+      summary: Drafts a goal from an answer in Ask, for "Make goal". Writes nothing; create it with POST /v1/goals. A ```goal block in the text (docs/goals.md) is taken as written, else the "Goal:" / "Done when:" text is split.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+                session: { type: string }
+                messageId: { type: integer }
+                repos: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: The draft.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [title, context, repos, source, open]
+                properties:
+                  title: { type: string }
+                  context: { type: string }
+                  repos: { type: array, items: { type: string } }
+                  source: { type: string }
+                  open: { type: array, items: { type: string }, description: "Questions for the person; not stored." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { description: "Nothing in `text` to make a goal of." }
   /v1/goals:
     get:
       summary: Every goal, newest first, with its state and next step read from its tasks.

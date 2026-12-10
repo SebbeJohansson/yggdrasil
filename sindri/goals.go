@@ -780,6 +780,7 @@ func (w *Work) MountWork(p *part.Part) {
 		part.JSON(rw, http.StatusOK, map[string]any{"goals": views})
 	})
 	p.Handle("POST /v1/goals", w.addGoal)
+	p.Handle("POST /v1/goals/draft", w.draftRoute)
 	p.Handle("GET /v1/goals/candidates", w.candidates)
 	p.Handle("GET /v1/goals/merged", w.mergedGoals)
 	p.Handle("PATCH /v1/goals/{id}", w.patchGoal)
