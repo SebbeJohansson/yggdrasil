@@ -176,7 +176,14 @@ func (a *asker) handOver(via string, inbox []string) (response AskResponse) {
 	agents, _ := a.n.Store.AgentsOf(a.ctx, a.session)
 	inbox, yours := HandoverContext(a.question, inbox, a.yours)
 	defer func() { response.UsedInbox = inbox != nil && !briefAsk.MatchString(a.question) }()
-	prompt := HandoverPrompt(a.question, LoadProfile(a.n.Config.ProfilePath), a.recalled, inbox, yours, a.history, "")
+	asked, guide := a.question, ""
+	if goalAsk.MatchString(a.question) {
+		// How a goal is written goes with the question, and with the follow-up
+		// an agent already in the conversation gets.
+		guide = a.n.GoalRules(a.ctx)
+		asked = a.question + "\n\n" + guide
+	}
+	prompt := HandoverPrompt(a.question, LoadProfile(a.n.Config.ProfilePath), a.recalled, inbox, yours, a.history, guide)
 	var invited []pseudo.Person
 	brief := briefAsk.MatchString(a.question)
 	if brief {
@@ -194,13 +201,13 @@ func (a *asker) handOver(via string, inbox []string) (response AskResponse) {
 	if brief {
 		purpose, how = "meeting brief", "Sindri question agent, no tools"
 	}
-	texts, names, err := a.n.pseudonymize(a.ctx, a.session, invited, prompt, a.question, a.name())
+	texts, names, err := a.n.pseudonymize(a.ctx, a.session, invited, prompt, a.question, a.name(), asked)
 	if err != nil {
 		a.n.noteSent(a.ctx, purpose, how, "", nil, err)
 		return a.answered("Nothing was sent to Claude: "+err.Error(), nil, via)
 	}
 	request := map[string]any{"session": a.session, "name": texts[2], "communication": communication, "mode": mode, "goal": texts[1],
-		"prompt": withLegend(texts[0], names), "followUp": withLegend(texts[1], names)}
+		"prompt": withLegend(texts[0], names), "followUp": withLegend(texts[3], names)}
 	sent := request["prompt"].(string)
 	if !brief && len(agents) > 0 {
 		sent = "If the conversation's agent is followed up, only this:\n" + request["followUp"].(string) + "\n\nElse all of this:\n" + sent

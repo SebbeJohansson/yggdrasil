@@ -379,6 +379,7 @@ func (s *Store) Correct(ctx context.Context, id int64, decision any) (bool, erro
 
 func (n *Norn) mountChat(p *part.Part) {
 	p.Handle("POST /v1/ask", n.askRoute)
+	p.Handle("POST /v1/ask/goal", n.goalRoute)
 	p.Handle("GET /v1/chat", n.chat)
 	p.Handle("POST /v1/conversations/{session}/agent-turns", n.agentTurn)
 	p.Handle("GET /v1/needs-you", func(w http.ResponseWriter, r *http.Request) {

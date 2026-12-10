@@ -1853,6 +1853,40 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "502": { $ref: "#/components/responses/BadGateway" }
+  /v1/ask/goal:
+    post:
+      summary: Files the goal an answer drafted. Reads the last fenced goal block ({title, repos, context} as JSON) out of `text`, and creates it in Sindri as a goal (source ask:<session>). Agents write the block when asked for a goal; docs/goals.md says how a goal is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, description: "An answer holding a goal block." }
+                session: { type: string, pattern: "^[\\w-]{1,64}$", description: "The conversation it came from." }
+      responses:
+        "201":
+          description: The goal that was created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [draft, goal]
+                properties:
+                  draft:
+                    type: object
+                    required: [title, repos, context]
+                    properties:
+                      title: { type: string }
+                      repos: { type: array, items: { type: string } }
+                      context: { type: string }
+                  goal: { type: object, description: "The goal as Sindri's GET /v1/goals shows it." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { description: "`text` has no goal block with a title." }
+        "502": { $ref: "#/components/responses/BadGateway" }
   /v1/chat:
     get:
       summary: One conversation as the chat shows it, the agents in it, and who "to:" should point at now.
