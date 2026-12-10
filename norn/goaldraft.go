@@ -31,6 +31,10 @@ A goal is one outcome that a coding agent can finish and you can check, in one o
   "Done when:" two to four checks that can be seen to hold.
   "Open question:" only what only the person can decide. Leave it out if there is none.
   Do not write steps, estimates or phases. One outcome per goal: split two outcomes into two goals.
+For a goal about Yggdrasil itself (a feature, a fix, how it looks):
+- repos: one feature usually spans yggdrasil (the parts: Norn asks and chats, Sindri goals and agents; Go), my-widget (the dashboard and widgets; Nuxt and Tauri) and yggdrasil-mobile (the phone app). Name each one the feature shows up in, and leave one out when it only reads something that did not change. Where they meet, state the contract in the context (route, request and response shape, names), or ask for it to be written first.
+- Pages in my-widget are app/pages/dashboard/*.vue, what they call is in app/utils/*.ts (the route-to-part table is app/utils/yggdrasil.ts), and the Ask page is chat.vue.
+- "Done when" for a change that shows on screen includes "looked at in the browser at the size it is for"; for any change, "tests pass" and "README and TODO.md say what it does now".
 End your answer with the draft in one fenced block, exactly:
 ` + "```goal\n" + `{"title": "...", "repos": ["..."], "context": "..."}
 ` + "```\n" + `The dashboard turns that block into a goal with one click, so write nothing in it that is not the goal.`
