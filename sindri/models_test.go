@@ -19,7 +19,7 @@ func TestResolveModel(t *testing.T) {
 		{"default when the phase is not set", GoalModels{Plan: "opus", Default: "haiku"}, false, PhaseCode, "haiku", "models.default"},
 		{"explicit beats auto", GoalModels{Code: "sonnet"}, true, PhaseCode, "sonnet", "models.code"},
 		{"default beats auto", GoalModels{Default: "haiku"}, true, PhaseCode, "haiku", "models.default"},
-		{"auto work is opus", GoalModels{}, true, PhaseCode, "opus", RuleAuto},
+		{"auto code is sonnet", GoalModels{}, true, PhaseCode, "sonnet", RuleAuto},
 		{"auto plan is opus", GoalModels{}, true, PhasePlan, "opus", RuleAuto},
 		{"auto other is sonnet", GoalModels{}, true, PhaseDefault, "sonnet", RuleAuto},
 		{"fallback", GoalModels{}, false, PhaseCode, "sonnet", RuleFallback},
@@ -140,14 +140,15 @@ func TestModelChoices(t *testing.T) {
 	if strings.Join(got.Aliases, ",") != "opus,sonnet,haiku,fable" {
 		t.Errorf("aliases %v", got.Aliases)
 	}
-	if got.Auto.Work != ResolveModel(GoalModels{}, true, PhaseCode, "").Model || got.Auto.Other != ResolveModel(GoalModels{}, true, PhaseDefault, "").Model {
+	auto := func(phase string) string { return ResolveModel(GoalModels{}, true, phase, "").Model }
+	if got.Auto.Plan != auto(PhasePlan) || got.Auto.Code != auto(PhaseCode) || got.Auto.Default != auto(PhaseDefault) || got.Auto.Work != got.Auto.Plan || got.Auto.Other != got.Auto.Default {
 		t.Errorf("auto %+v drifted from ResolveModel", got.Auto)
 	}
 	if got.Fallback != "haiku" {
 		t.Errorf("fallback %q", got.Fallback)
 	}
 	b, _ := json.Marshal(got)
-	if string(b) != `{"aliases":["opus","sonnet","haiku","fable"],"auto":{"work":"opus","other":"sonnet"},"fallback":"haiku"}` {
+	if string(b) != `{"aliases":["opus","sonnet","haiku","fable"],"auto":{"plan":"opus","code":"sonnet","default":"sonnet","work":"opus","other":"sonnet"},"fallback":"haiku"}` {
 		t.Errorf("json %s", b)
 	}
 }

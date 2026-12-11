@@ -11,7 +11,7 @@ import (
 // default), by the first rule that matches:
 //
 //  1. models.<phase> of the goal, then models.default
-//  2. autoModel: work agents (plan, code) get Opus, the others Sonnet
+//  2. autoModel: plan gets Opus, code and everything else Sonnet
 //  3. DELEGATE_MODEL
 //
 // The rule that applied is logged with every agent a goal starts.
@@ -30,11 +30,23 @@ const (
 	RuleFallback = "fallback"
 )
 
-// What autoModel picks: Opus for work agents (plan, code), Sonnet for the rest.
+// What autoModel picks per phase: Opus plans, Sonnet codes and does the rest.
 const (
-	AutoWorkModel  = "opus"
+	AutoPlanModel  = "opus"
+	AutoCodeModel  = "sonnet"
 	AutoOtherModel = "sonnet"
 )
+
+// autoModelOf is what autoModel picks for a phase.
+func autoModelOf(phase string) string {
+	switch phase {
+	case PhasePlan:
+		return AutoPlanModel
+	case PhaseCode:
+		return AutoCodeModel
+	}
+	return AutoOtherModel
+}
 
 // ModelAliases are the short names the Claude CLI takes.
 var ModelAliases = []string{"opus", "sonnet", "haiku", "fable"}
@@ -97,10 +109,7 @@ func ResolveModel(models GoalModels, auto bool, phase, fallback string) Resolved
 		return ResolvedModel{Model: models.Default, Rule: "models.default"}
 	}
 	if auto {
-		if phase == PhasePlan || phase == PhaseCode {
-			return ResolvedModel{Model: AutoWorkModel, Rule: RuleAuto}
-		}
-		return ResolvedModel{Model: AutoOtherModel, Rule: RuleAuto}
+		return ResolvedModel{Model: autoModelOf(phase), Rule: RuleAuto}
 	}
 	return ResolvedModel{Model: fallback, Rule: RuleFallback}
 }
@@ -188,17 +197,24 @@ type ModelChoices struct {
 	Fallback string     `json:"fallback"`
 }
 
-// AutoModels is what autoModel gives work agents (plan, code) and the others.
+// AutoModels is what autoModel gives each phase. Work (the plan model) and
+// Other (the default model) are kept for older clients only.
 type AutoModels struct {
-	Work  string `json:"work"`
-	Other string `json:"other"`
+	Plan    string `json:"plan"`
+	Code    string `json:"code"`
+	Default string `json:"default"`
+	Work    string `json:"work"`
+	Other   string `json:"other"`
 }
 
 // modelChoices is built from the same names ResolveModel uses.
 func (w *Work) modelChoices() ModelChoices {
 	return ModelChoices{
-		Aliases:  slices.Clone(ModelAliases),
-		Auto:     AutoModels{Work: AutoWorkModel, Other: AutoOtherModel},
+		Aliases: slices.Clone(ModelAliases),
+		Auto: AutoModels{
+			Plan: AutoPlanModel, Code: AutoCodeModel, Default: AutoOtherModel,
+			Work: AutoPlanModel, Other: AutoOtherModel,
+		},
 		Fallback: w.Model,
 	}
 }
