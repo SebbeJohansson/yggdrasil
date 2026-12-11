@@ -477,13 +477,13 @@ func (h *Hermodr) channels(w http.ResponseWriter, _ *http.Request) {
 	}
 	answer := map[string]any{"channels": list, "quiet": quiet, "inMeeting": false, "inBreak": false, "inFocusBlock": false}
 	if until, busy := h.inMeeting(now); busy {
-		answer["inMeeting"], answer["meetingEndsAt"] = true, time.UnixMilli(until)
+		answer["inMeeting"], answer["meetingEndsAt"] = true, time.UnixMilli(until).UTC()
 	}
 	if until, resting := h.inBreak(now); resting {
-		answer["inBreak"], answer["breakEndsAt"] = true, time.UnixMilli(until)
+		answer["inBreak"], answer["breakEndsAt"] = true, time.UnixMilli(until).UTC()
 	}
 	if until, focusing := h.inFocusBlock(now); focusing {
-		answer["inFocusBlock"], answer["focusEndsAt"] = true, time.UnixMilli(until)
+		answer["inFocusBlock"], answer["focusEndsAt"] = true, time.UnixMilli(until).UTC()
 	}
 	part.JSON(w, http.StatusOK, answer)
 }
