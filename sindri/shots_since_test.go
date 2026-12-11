@@ -28,3 +28,14 @@ func TestShotsSince(t *testing.T) {
 		t.Error("an unknown commit time counts")
 	}
 }
+
+func TestTurnStart(t *testing.T) {
+	a := &Agent{}
+	if turnStart(a) != 0 {
+		t.Error("a turn without a prompt has a start")
+	}
+	a.Log = []LogEntry{{At: 1_000_000, Kind: "prompt"}, {At: 2_000_000, Kind: "prompt"}, {At: 3_000_000, Kind: "text"}, {At: 4_000_000, Kind: "tool"}}
+	if got := turnStart(a); got != 2_000 {
+		t.Errorf("turn started at %d, want the last prompt 2000", got)
+	}
+}

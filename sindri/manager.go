@@ -1268,6 +1268,17 @@ func shotsSince(dir string, since int64) bool {
 	return false
 }
 
+// turnStart is when the agent's last turn was asked for, in unix seconds:
+// its last prompt in the log, 0 when the log no longer holds one.
+func turnStart(a *Agent) int64 {
+	for i := len(a.Log) - 1; i >= 0; i-- {
+		if a.Log[i].Kind == "prompt" {
+			return a.Log[i].At / 1000
+		}
+	}
+	return 0
+}
+
 // photographLocked starts an agent that photographs a branch's visible
 // changes, once per new commit.
 func (m *Manager) photographLocked(a *Agent) {
@@ -1285,7 +1296,12 @@ func (m *Manager) photographLocked(a *Agent) {
 		return
 	}
 	a.ScreenshotHead = head
-	if shotsSince(dir, w.HeadTime()) {
+	// Pictures the part saved this turn are of this commit, though it commits after taking them.
+	since := w.HeadTime()
+	if started := turnStart(a); started > 0 && started < since {
+		since = started
+	}
+	if shotsSince(dir, since) {
 		return // the part took its own pictures of this commit
 	}
 	task := a.Task
