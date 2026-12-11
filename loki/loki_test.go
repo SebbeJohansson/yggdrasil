@@ -136,6 +136,8 @@ func (w *world) loki() *Loki {
 	l := New([]string{"norn", "gjallar", "ratatoskr", "hermodr"}, urls, clients, alert.NewClient(w.gjallar.URL, lokiToken))
 	l.Minute, l.Poll, l.HealWait = 150*time.Millisecond, 20*time.Millisecond, 2*time.Second
 	l.Hours.Zone = time.UTC
+	// Not this machine's /proc: a real `ygg norn` running beside the tests would make Norn freezable.
+	l.processes = func(name string) ([]int, string) { return nil, Title(name) + " runs nowhere in this test" }
 	return l
 }
 
