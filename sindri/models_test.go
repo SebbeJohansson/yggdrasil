@@ -1,6 +1,7 @@
 package sindri
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -130,5 +131,23 @@ func TestTheSamePlanAndCodeModelShareOneAgent(t *testing.T) {
 	view := must2(w.goalView(goal.ID))
 	if view.Resolved[PhasePlan].Agents[0].Agent != started[0].AgentID || view.Resolved[PhaseCode].Agents[0].Agent != started[0].AgentID {
 		t.Errorf("agents %+v", view.Resolved)
+	}
+}
+
+func TestModelChoices(t *testing.T) {
+	w := &Work{Model: "haiku"}
+	got := w.modelChoices()
+	if strings.Join(got.Aliases, ",") != "opus,sonnet,haiku,fable" {
+		t.Errorf("aliases %v", got.Aliases)
+	}
+	if got.Auto.Work != ResolveModel(GoalModels{}, true, PhaseCode, "").Model || got.Auto.Other != ResolveModel(GoalModels{}, true, PhaseDefault, "").Model {
+		t.Errorf("auto %+v drifted from ResolveModel", got.Auto)
+	}
+	if got.Fallback != "haiku" {
+		t.Errorf("fallback %q", got.Fallback)
+	}
+	b, _ := json.Marshal(got)
+	if string(b) != `{"aliases":["opus","sonnet","haiku","fable"],"auto":{"work":"opus","other":"sonnet"},"fallback":"haiku"}` {
+		t.Errorf("json %s", b)
 	}
 }

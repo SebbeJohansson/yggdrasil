@@ -30,6 +30,12 @@ const (
 	RuleFallback = "fallback"
 )
 
+// What autoModel picks: Opus for work agents (plan, code), Sonnet for the rest.
+const (
+	AutoWorkModel  = "opus"
+	AutoOtherModel = "sonnet"
+)
+
 // ModelAliases are the short names the Claude CLI takes.
 var ModelAliases = []string{"opus", "sonnet", "haiku", "fable"}
 
@@ -92,9 +98,9 @@ func ResolveModel(models GoalModels, auto bool, phase, fallback string) Resolved
 	}
 	if auto {
 		if phase == PhasePlan || phase == PhaseCode {
-			return ResolvedModel{Model: "opus", Rule: RuleAuto}
+			return ResolvedModel{Model: AutoWorkModel, Rule: RuleAuto}
 		}
-		return ResolvedModel{Model: "sonnet", Rule: RuleAuto}
+		return ResolvedModel{Model: AutoOtherModel, Rule: RuleAuto}
 	}
 	return ResolvedModel{Model: fallback, Rule: RuleFallback}
 }
@@ -172,4 +178,27 @@ func currentOrAll(tasks []GoalTask) []GoalTask {
 	out := slices.Clone(tasks)
 	slices.SortFunc(out, func(a, b GoalTask) int { return cmp.Compare(a.ID, b.ID) })
 	return out
+}
+
+// ModelChoices is what GET /v1/models says: the aliases a goal can pick, what
+// autoModel gives, and the model when no rule matches ("" is the CLI default).
+type ModelChoices struct {
+	Aliases  []string   `json:"aliases"`
+	Auto     AutoModels `json:"auto"`
+	Fallback string     `json:"fallback"`
+}
+
+// AutoModels is what autoModel gives work agents (plan, code) and the others.
+type AutoModels struct {
+	Work  string `json:"work"`
+	Other string `json:"other"`
+}
+
+// modelChoices is built from the same names ResolveModel uses.
+func (w *Work) modelChoices() ModelChoices {
+	return ModelChoices{
+		Aliases:  slices.Clone(ModelAliases),
+		Auto:     AutoModels{Work: AutoWorkModel, Other: AutoOtherModel},
+		Fallback: w.Model,
+	}
 }

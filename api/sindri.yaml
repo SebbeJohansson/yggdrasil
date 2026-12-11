@@ -1793,6 +1793,27 @@ paths:
                     merges: { type: integer }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/models:
+    get:
+      summary: What a goal's model picker offers. The aliases a goal can pick, what `autoModel` gives, and the model when no rule matches. Full IDs (claude-...) are accepted too but not listed.
+      responses:
+        "200":
+          description: The model choices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [aliases, auto, fallback]
+                properties:
+                  aliases: { type: array, items: { type: string }, description: "In display order." }
+                  auto:
+                    type: object
+                    required: [work, other]
+                    properties:
+                      work: { type: string, description: "What autoModel gives plan and code agents." }
+                      other: { type: string, description: "What autoModel gives every other agent of the goal." }
+                  fallback: { type: string, description: "DELEGATE_MODEL: the model when no rule matches; empty is the CLI default." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /v1/goals/merged:
     get:
       summary: Every goal Sindri has seen merged, the earliest merged first, as it was then. Never pruned; a goal stays here after its agent is removed or the goal is deleted. The widget's tree grows a branch for each.
