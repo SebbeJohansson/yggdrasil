@@ -224,7 +224,7 @@ const readOutside = "───────────────────�
 
 func TestHerdrDialogs(t *testing.T) {
 	if DialogOf("claude", " Bash command\n  npm test\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for npm test\n   3. No, and tell Claude what to do differently (esc)") != "permission" ||
-		DialogOf("claude", " Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder") != "other" ||
+		DialogOf("claude", " Quick safety check: Is this a project you created or one you trust?\n ❯ No, exit\n   Yes, I trust this folder") != "trust" ||
 		DialogOf("opencode", "Do you want to proceed?\n 1. Yes\n 3. No") != "other" {
 		t.Error("dialogOf")
 	}

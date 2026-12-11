@@ -18,6 +18,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -342,6 +343,10 @@ func (m *Manager) deliver(id string) {
 			m.mu.Unlock()
 		case pane == nil:
 			err = &HerdrError{Code: "agent_not_ready", Message: "its herdr pane is gone"}
+		case pane.Status == "blocked" && pane.Dialog == "trust":
+			// Nobody answers it from Yggdrasil, so waiting only hides the agent.
+			fail(fmt.Errorf("Claude asks whether to trust %s: answer it in herdr pane %s, or run claude in that folder once and pick Yes, then start again", cwd, pane.PaneID))
+			return
 		default:
 			promptedAt := m.ms()
 			if _, err = m.herdr.Prompt(ctx, pane.PaneID, text); err == nil {
@@ -412,6 +417,8 @@ func (m *Manager) refreshHerdrLocked(a *Agent, pane *HerdrAgent) {
 	}
 	status, pending := a.Status, []Pending{}
 	switch {
+	case pane != nil && pane.Status == "blocked" && a.Status == Failed:
+		// A dialog that stopped the prompt is not an approval: the agent never got its task.
 	case pane != nil && pane.Status == "blocked":
 		status = NeedsApproval
 		if pane.DialogScreen != nil {

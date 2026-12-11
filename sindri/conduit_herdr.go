@@ -51,7 +51,8 @@ type HerdrAgent struct {
 	Focused   bool   `json:"focused"`
 	// PIDs are the pane's foreground processes; Claude Code's registry uses the same ids.
 	PIDs []int `json:"pids,omitempty"`
-	// Dialog is, when blocked, permission (a tool prompt) or other (for a person only).
+	// Dialog is, when blocked, permission (a tool prompt), trust (Claude asks
+	// whether to trust the folder) or other (for a person only).
 	Dialog       string             `json:"dialog,omitempty"`
 	DialogScreen *HerdrDialogScreen `json:"dialogScreen,omitempty"`
 }
@@ -242,9 +243,13 @@ var (
 const dialogDetailLines = 16
 
 // DialogOf says which dialog a blocked agent shows: a Claude Code tool
-// permission prompt, recognised by its wording, or other, for a person. The
-// same key that allows a tool on one quits the session on another.
+// permission prompt, recognised by its wording, the folder trust question, or
+// other, for a person. The same key that allows a tool on one quits the
+// session on another.
 func DialogOf(kind, screen string) string {
+	if kind == "claude" && trustFolder.MatchString(screen) {
+		return "trust"
+	}
 	if kind == "claude" && permissionAsk.MatchString(screen) && yesOne.MatchString(screen) && wordNo.MatchString(screen) && !trustFolder.MatchString(screen) {
 		return "permission"
 	}

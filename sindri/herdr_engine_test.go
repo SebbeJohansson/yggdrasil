@@ -122,3 +122,63 @@ func TestQuestionAgentInHerdr(t *testing.T) {
 		t.Errorf("stop pressed no key: %v", after)
 	}
 }
+
+// The folder trust question stops the prompt: the agent fails at once with
+// the reason, and stays failed rather than asking for an approval nobody can give.
+func TestHerdrTrustDialogFailsTheAgent(t *testing.T) {
+	root, claude := t.TempDir(), t.TempDir()
+	var mu sync.Mutex
+	var panes []map[string]any
+	trust := " Accessing workspace:\n " + root + "\n Quick safety check: Is this a project you created\n or one you trust?\n Trust the whole repository:\n " + root + "\n ❯ No, exit\n   Yes, I trust this folder and its repository\n enter to confirm · esc to cancel"
+	f := &fakeHerdr{handle: func(method string, params map[string]any) (any, *HerdrError) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case "agent.list":
+			return map[string]any{"agents": panes}, nil
+		case "workspace.create":
+			return map[string]any{"workspace": map[string]any{"workspace_id": "w9"}, "root_pane": map[string]any{"pane_id": "w9:p1"}}, nil
+		case "agent.start":
+			pane := map[string]any{"pane_id": "w9:p1", "workspace_id": "w9", "tab_id": "w9:t1", "name": params["name"], "agent": "claude", "agent_status": "blocked"}
+			panes = append(panes, pane)
+			return map[string]any{"agent": pane}, nil
+		case "agent.prompt":
+			return nil, &HerdrError{Code: "agent_blocked", Message: "agent is blocked and requires interactive input"}
+		case "agent.read":
+			return map[string]any{"read": map[string]any{"text": trust}}, nil
+		case "pane.process_info":
+			return nil, &HerdrError{Code: "not_found", Message: "no"}
+		}
+		return map[string]any{"type": "ok"}, nil
+	}}
+	h := serveHerdr(t, f)
+	m, err := NewManager(ManagerOptions{Roots: []string{root}, StatePath: filepath.Join(t.TempDir(), "agents.json"), MaxRunning: 1, Idle: time.Hour}, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.UseHerdr(h, claude)
+	ctx := context.Background()
+	_ = m.RefreshHerdr(ctx)
+	a, err := m.Start(StartRequest{Cwd: root, Prompt: "Take screenshots", Label: "screenshots: x", AllowedTools: []string{"Read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if got, _ := m.Get(a.ID); got.Status == Failed {
+			break
+		}
+		if time.Now().After(deadline) {
+			got, _ := m.Get(a.ID)
+			t.Fatalf("still %s; herdr saw %v", got.Status, f.called())
+		}
+	}
+	_ = m.RefreshHerdr(ctx)
+	got, _ := m.Get(a.ID)
+	if got.Status != Failed || len(got.Pending) != 0 {
+		t.Fatalf("after a refresh: %s %+v", got.Status, got.Pending)
+	}
+	last := got.Log[len(got.Log)-1]
+	if last.Kind != "error" || !strings.Contains(last.Text, "trust "+root) || !strings.Contains(last.Text, "w9:p1") {
+		t.Errorf("log %+v", last)
+	}
+}
