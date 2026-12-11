@@ -16,6 +16,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -123,9 +124,28 @@ func (p *Part) Routes() []string {
 	return append([]string{}, p.routes...)
 }
 
+// allowsOrigin is whether a browser page from origin may call the part: one
+// of its origins, or any port on this machine's loopback, so a dashboard an
+// agent runs from a worktree on a port of its own reaches the parts too. A
+// call still needs the owner token.
+func (p *Part) allowsOrigin(origin string) bool {
+	if slices.Contains(p.origins, origin) {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Path != "" || u.User != nil {
+		return false
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}
+
 // ServeHTTP answers CORS for the allowed origins, then routes.
 func (p *Part) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if origin := r.Header.Get("Origin"); origin != "" && slices.Contains(p.origins, origin) {
+	if origin := r.Header.Get("Origin"); origin != "" && p.allowsOrigin(origin) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
 		if r.Method == http.MethodOptions {

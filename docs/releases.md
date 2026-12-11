@@ -67,7 +67,10 @@ parts: without it the browser refuses every answer, and the widget lists the
 machine as "not answering yet … Failed to fetch". Origins are remembered in
 `~/.config/yggdrasil/origins`, one per line, and every install or
 `ygg upgrade` adds any missing one to each part's `YGG_CORS_ORIGINS`, so
-settings written earlier pick it up too. Running it again reinstalls.
+settings written earlier pick it up too. A dashboard on this machine's
+loopback (`http://localhost:<port>` or `http://127.0.0.1:<port>`) needs no
+origin: the parts allow every port there, so one an agent runs from a
+worktree for screenshots reaches them as well. Running it again reinstalls.
 
 The install lives in `~/.local/share/yggdrasil` (`--home` or `YGG_HOME` to
 move it): the bundle's files, plus `data/`, `profile/` and `.env`, which no
