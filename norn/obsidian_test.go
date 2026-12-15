@@ -38,11 +38,11 @@ func TestOpenVaultNeedsDotObsidian(t *testing.T) {
 
 func TestRelatedNotesShareAFirstNameOrASubjectWord(t *testing.T) {
 	v := testVault(t, map[string]string{
-		"1on1 med johan - 2026-10-07.md":      "",
+		"1on1 med johan - 2026-10-07.md":             "",
 		"Snack med Linnea om QBR CS - 2026-10-15.md": "",
-		"QBR CS sittning 6 - 2026-11-05.md":         "",
-		"Notes/Meetings/Retro - 2024-11-08.md":      "",
-		"Packlista Japan 2026.md":                   "",
+		"QBR CS sittning 6 - 2026-11-05.md":          "",
+		"Notes/Meetings/Retro - 2024-11-08.md":       "",
+		"Packlista Japan 2026.md":                    "",
 	})
 	now := time.Now()
 	got := v.Related([]string{"Johan Wikström", "linnea@x.se"}, "QBR CS sittning 7", "", 5, now)
@@ -272,14 +272,14 @@ func TestANewMeetingNoteStartsWithItsResourceLinks(t *testing.T) {
 		os.MkdirAll(filepath.Join(v.Dir, sub), 0o755)
 	}
 	for path, text := range map[string]string{
-		"Resources/Business/Northwind.md":                   "",
-		"Resources/Business/Acme.md":            "",
-		"Resources/Technology/AI.md":                      "",
-		"Partnermöte AC - 2026-08-25.md":               "[[Northwind]], [[Acme]]\n\nNotes:\n",
+		"Resources/Business/Northwind.md":                "",
+		"Resources/Business/Acme.md":                     "",
+		"Resources/Technology/AI.md":                     "",
+		"Partnermöte AC - 2026-08-25.md":                 "[[Northwind]], [[Acme]]\n\nNotes:\n",
 		"Partnermöte Northwind och Acme - 2026-10-14.md": "---\ntags: x\n---\n[[Acme]],[[Northwind]]\n",
-		"AI snack med supply - 2026-10-13.md":             "[[Acme]], [[AI]]\n",
-		"Retro - 2026-10-01.md":                           "[[Acme]]\n",
-		"Retro - 2026-09-01.md":                           "Inga länkar här [[AI]]\n",
+		"AI snack med supply - 2026-10-13.md":            "[[Acme]], [[AI]]\n",
+		"Retro - 2026-10-01.md":                          "[[Acme]]\n",
+		"Retro - 2026-09-01.md":                          "Inga länkar här [[AI]]\n",
 	} {
 		os.WriteFile(filepath.Join(v.Dir, path), []byte(text), 0o644)
 	}
@@ -298,6 +298,21 @@ func TestANewMeetingNoteStartsWithItsResourceLinks(t *testing.T) {
 	// An attendee naming a resource links it, with what recent notes carry.
 	note, _, _ = v.WriteLiveNote(Meeting{Subject: "Kvartalsgenomgång", Start: start, Attendees: []string{"Northwind Team"}, Me: me}, "abc123", "- x", zone, now)
 	if got := read(note); !strings.HasPrefix(got, "[[Northwind]], [[Acme]]\n\nDeltagare: Northwind Team\n") {
+		t.Fatalf("got:\n%s", got)
+	}
+	// Notes on the subject decide over notes that only name an attendee: Maria
+	// is in many Northwind notes, but this meeting is about AI.
+	for path, text := range map[string]string{
+		"Snack med Maria om avtal - 2026-10-02.md": "[[Northwind]]\n",
+		"Maria och Northwind - 2026-10-03.md":      "[[Northwind]]\n",
+		"Avstämning med Maria - 2026-10-04.md":     "[[Northwind]]\n",
+		"Plattform för AI - 2026-10-05.md":         "[[AI]]\n",
+	} {
+		os.WriteFile(filepath.Join(v.Dir, path), []byte(text), 0o644)
+	}
+	v.scanned = time.Time{}
+	note, _, _ = v.AddMeetingNote(Meeting{Subject: "Uppdatering plattform", Start: start, Attendees: []string{"Maria Holm"}, Me: me}, "b", zone, now)
+	if got := read(note); !strings.HasPrefix(got, "[[AI]]\n\nDeltagare: Maria Holm\n") {
 		t.Fatalf("got:\n%s", got)
 	}
 	// "Rare" in a subject is not the resource "Rare Finds", and AI is a whole word only.

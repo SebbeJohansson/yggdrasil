@@ -7,8 +7,8 @@ package norn
 //
 // A note Norn makes gets that line too. It is picked the way you pick it: a
 // resource named in the subject or by an attendee ("Northwind Team"), and
-// the resources on the first line of your earlier notes for the same people
-// or subject. With nothing to go on, the resources most of your recent notes
+// the resources on the first line of your earlier notes on the same subject,
+// or for the same people when no note shares the subject. With nothing to go on, the resources most of your recent notes
 // carry. Only titles and those first lines are read.
 
 import (
@@ -189,14 +189,25 @@ func (v *Vault) MeetingResources(meeting Meeting, me []string, now time.Time) []
 		}
 	}
 
-	// The resources most of your related notes carry.
+	// The resources most of your related notes carry. Notes sharing a word
+	// with the subject decide when there are any: a colleague's first name is
+	// in notes on every topic you meet them about.
 	withLine := 0
-	for _, note := range v.Related(people, subject, "", resourceNotes, now) {
-		if found := v.headResources(note.Path, byTarget); len(found) > 0 {
-			withLine++
-			for _, r := range found {
-				add(r, 1)
+	for _, related := range [][]string{nil, people} {
+		topic := subject
+		if related != nil {
+			topic = ""
+		}
+		for _, note := range v.Related(related, topic, "", resourceNotes, now) {
+			if found := v.headResources(note.Path, byTarget); len(found) > 0 {
+				withLine++
+				for _, r := range found {
+					add(r, 1)
+				}
 			}
+		}
+		if withLine > 0 {
+			break
 		}
 	}
 	// Nothing related: the resources most of your recent notes carry.
